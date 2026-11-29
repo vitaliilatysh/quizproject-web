@@ -21,6 +21,9 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+        # Stamps every log line with its compose service, so the backend's
+        # Alloy agent can ship these files off the Droplet with a service label.
+        labels: com.docker.compose.project,com.docker.compose.service
 
   edge:
     image: caddy:2-alpine

@@ -8,6 +8,9 @@
 }
 
 {$SITE_ADDRESS} {
+	# JSON access log to stderr (Authorization and cookies are redacted by
+	# Caddy). It is shipped off the Droplet with the other container logs.
+	log
 	@api path /api /api/*
 	handle @api {
 		reverse_proxy quiz-api:8081
