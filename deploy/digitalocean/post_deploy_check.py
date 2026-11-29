@@ -7,6 +7,7 @@ back automatically, so an outage that predates the deploy, or one caused by the
 other repository's stack, never triggers a rollback.
 """
 import argparse
+import http.client
 import json
 import re
 import sys
@@ -74,7 +75,8 @@ def healthy(base, component, attempts, interval, timeout=10, sleep=time.sleep):
             for check in CHECKS[component]:
                 check(base, timeout)
             return True
-        except (OSError, ValueError, CheckFailed) as error:
+        # A truncated or malformed response is one failed attempt, not an outage.
+        except (OSError, ValueError, http.client.HTTPException, CheckFailed) as error:
             message = str(error) if type(error) is CheckFailed else "Request failed."
             print(f"Attempt {attempt}/{attempts}: {message}", file=sys.stderr)
         if attempt < attempts:

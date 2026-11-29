@@ -28,6 +28,15 @@ class Site(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.seen.append(self.path)
         status, content_type, body = self.routes.get(self.path, (404, "text/plain", b"missing"))
+        if body == b"TRUNCATE":
+            # Promise more than is sent, then close: the client reads an IncompleteRead.
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", "100")
+            self.end_headers()
+            self.wfile.write(b'{"total')
+            self.close_connection = True
+            return
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
@@ -96,6 +105,18 @@ class PostDeployCheckTest(unittest.TestCase):
         self.assertEqual(calls, [7])
         self.assertIn("Attempt 1/3", errors.getvalue())
         self.assertNotIn("secret-stack-trace", errors.getvalue())
+
+    def test_a_truncated_response_is_retried(self):
+        Site.routes["/api/v1/quizzes/summary"] = (200, "application/json", b"TRUNCATE")
+        calls = []
+
+        def recover(seconds):
+            calls.append(seconds)
+            Site.routes["/api/v1/quizzes/summary"] = HEALTHY["/api/v1/quizzes/summary"]
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertTrue(probe.healthy(self.origin, "backend", 2, 1, timeout=5, sleep=recover))
+        self.assertEqual(calls, [1])
 
     def test_gives_up_after_the_last_attempt_without_a_trailing_wait(self):
         Site.routes["/api/v1/quizzes/summary"] = (503, "text/plain", b"down")
