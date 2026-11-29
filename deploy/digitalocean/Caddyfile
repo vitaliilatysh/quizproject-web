@@ -7,7 +7,16 @@
 	}
 }
 
+# HSTS for one year, sent only on HTTPS responses (browsers ignore it over HTTP
+# and for IP hosts). No includeSubDomains: other names under the domain stay
+# free to serve plain HTTP. No preload: the preload list is hard to leave.
+(hsts) {
+	@https protocol https
+	header @https Strict-Transport-Security "max-age=31536000"
+}
+
 {$SITE_ADDRESS} {
+	import hsts
 	@api path /api /api/*
 	handle @api {
 		reverse_proxy quiz-api:8081
@@ -20,6 +29,7 @@
 # Extra hostnames (www, the bare IP) answer with a permanent redirect to the
 # canonical origin. Without a domain this matches a reserved, unused name.
 {$REDIRECT_ADDRESSES:http://redirect.invalid} {
+	import hsts
 	redir {$CANONICAL_ORIGIN:http://redirect.invalid}{uri} 308
 }
 

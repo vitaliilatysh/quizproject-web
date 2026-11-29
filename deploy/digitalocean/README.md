@@ -61,3 +61,19 @@ without a browser warning.
 Enabling refuses to change anything while either DNS name does not resolve to the
 Droplet. Running the workflow again without a domain returns to the IP origin.
 As with the IP switch, readers sign in again once on the new origin.
+
+## HTTP Strict Transport Security
+
+Caddy adds `Strict-Transport-Security: max-age=31536000` to every HTTPS response,
+including API responses and the `www`/IP redirects; plain HTTP responses never carry
+it. After one visit a browser refuses plain HTTP for the domain for a year.
+
+- No `includeSubDomains`: only the names this edge serves are pinned, so a future
+  subdomain (a mail or status service, say) is not forced onto HTTPS.
+- No `preload`: leaving the browser preload list takes months, so it is a separate,
+  deliberate decision once the domain is settled.
+- Browsers ignore HSTS for IP addresses, so the IP-only mode is unaffected.
+
+With HSTS a broken certificate becomes a hard error that readers cannot click
+through. Renewal monitoring matters more than before; to back out, deploy with a
+`max-age=0` header first so returning browsers forget the policy.
