@@ -42,6 +42,13 @@ class ProductionWorkflowTest(unittest.TestCase):
         timeout = int(re.search(r"^    timeout-minutes: (\d+)$", workflow, re.MULTILINE).group(1))
         self.assertGreater(timeout * 60, 1500)
 
+    def test_only_eligible_runs_join_the_deploy_queue(self):
+        workflow = (ROOT / ".github/workflows/deploy-digitalocean.yml").read_text(encoding="utf-8")
+        self.assertNotIn("\nconcurrency:", workflow)
+        job = workflow[workflow.index("\njobs:"):]
+        self.assertLess(job.index("    if: >-"), job.index("    concurrency:\n      group: digitalocean-"))
+        self.assertIn("      cancel-in-progress: false\n", job)
+
     def test_automatic_deploys_never_roll_back_to_a_superseded_commit(self):
         workflow = (ROOT / ".github/workflows/deploy-digitalocean.yml").read_text(encoding="utf-8")
         steps = workflow.split("      - name: ")

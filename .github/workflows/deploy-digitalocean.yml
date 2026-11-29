@@ -22,10 +22,6 @@ permissions:
   actions: read
   packages: read
 
-concurrency:
-  group: digitalocean-${{ github.event.inputs.environment || 'production' }}
-  cancel-in-progress: false
-
 jobs:
   deploy:
     name: Deploy to DigitalOcean
@@ -43,6 +39,11 @@ jobs:
     runs-on: ubuntu-latest
     # The release gate may wait for sibling checks (E2E, Sonar) to finish.
     timeout-minutes: 45
+    # Job-level, so a delivery that the `if` above rejects (failed, cancelled)
+    # never enters the queue and cannot replace a pending manual rollback.
+    concurrency:
+      group: digitalocean-${{ github.event.inputs.environment || 'production' }}
+      cancel-in-progress: false
     environment: ${{ github.event.inputs.environment || 'production' }}
     env:
       DEPLOY_ENV: ${{ github.event.inputs.environment || 'production' }}
