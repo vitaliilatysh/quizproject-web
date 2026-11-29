@@ -112,13 +112,12 @@ def trusted_tls(host):
     context = ssl.create_default_context()
     with socket.create_connection(("127.0.0.1", 443), timeout=5) as connection:
         with context.wrap_socket(connection, server_hostname=host) as stream:
-            # Only the public expiry date leaves this function.
-            expires_at = str(stream.getpeercert().get("notAfter", ""))
+            # The verified handshake is the result; Production health tracks expiry.
             stream.sendall(f"GET /healthz HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
             status = stream.recv(4096).split(b"\r\n", 1)[0].split()
             if len(status) < 2 or status[1] != b"200":
                 raise RuntimeError("TLS listener did not return a healthy response.")
-    return {"host": host, "expires_at": expires_at, "tls_verified": True}
+    return {"host": host, "tls_verified": True}
 
 
 def wait_tls(host, seconds=180):
