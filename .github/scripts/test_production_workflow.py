@@ -61,7 +61,13 @@ class ProductionWorkflowTest(unittest.TestCase):
         self.assertIn("permissions: {}\n", workflow)
         deploy = workflow[workflow.index("\n  deploy:\n"):]
         self.assertIn("DEPLOY_SHA: ${{ needs.eligibility.outputs.sha }}", deploy)
-        self.assertIn("ref: ${{ needs.eligibility.outputs.sha }}", deploy)
+        checkout = next(step for step in deploy.split("      - name: ")
+                        if step.startswith("Check out the commit being deployed\n"))
+        self.assertNotIn("ref:", checkout)
+        confirm = next(step for step in deploy.split("      - name: ")
+                       if step.startswith("Confirm the checkout is the commit being deployed\n"))
+        self.assertIn('"${CHECKED_OUT}" != "${DEPLOY_SHA}"', confirm)
+        self.assertIn("exit 1", confirm)
         self.assertNotIn("workflow_run.head_sha", deploy)
 
     def test_automatic_deploys_never_roll_back_to_a_superseded_commit(self):

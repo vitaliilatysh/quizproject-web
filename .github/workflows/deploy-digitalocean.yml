@@ -95,10 +95,21 @@ jobs:
       DO_SSH_PORT: ${{ vars.DO_SSH_PORT || '22' }}
 
     steps:
+      # No explicit ref: a workflow_run checks out the default branch head and a
+      # dispatch its selected ref, so code from another branch or a fork can
+      # never be checked out here. The eligibility job only lets a delivery
+      # through when its commit is that head; confirm the two agree.
       - name: Check out the commit being deployed
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.eligibility.outputs.sha }}
+
+      - name: Confirm the checkout is the commit being deployed
+        shell: bash
+        run: |
+          CHECKED_OUT="$(git rev-parse HEAD)"
+          if [ "${CHECKED_OUT}" != "${DEPLOY_SHA}" ]; then
+            echo "::error::Checked out ${CHECKED_OUT}, expected ${DEPLOY_SHA}."
+            exit 1
+          fi
 
       - name: Check the DigitalOcean connection is configured
         env:
