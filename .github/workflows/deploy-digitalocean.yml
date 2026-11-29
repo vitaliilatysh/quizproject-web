@@ -17,10 +17,7 @@ on:
         required: false
         type: string
 
-permissions:
-  contents: read
-  actions: read
-  packages: read
+permissions: {}
 
 jobs:
   # Decides, before anything joins the production deploy queue, whether this
@@ -43,8 +40,14 @@ jobs:
           && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
       deploy: ${{ steps.head.outputs.deploy }}
+      # The commit to deploy, emitted only once it is known to be trusted: a
+      # manual dispatch's own ref, or a same-repository delivery that is still
+      # the head of the default branch.
+      sha: ${{ steps.head.outputs.sha }}
     steps:
       - name: Skip automatic runs for commits that are no longer the branch head
         id: head
@@ -55,11 +58,13 @@ jobs:
         run: |
           if [ "${GITHUB_EVENT_NAME}" != workflow_run ]; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
+            echo "sha=${DEPLOY_SHA}" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           HEAD_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)"
           if [ "${HEAD_SHA}" = "${DEPLOY_SHA}" ]; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
+            echo "sha=${HEAD_SHA}" >> "$GITHUB_OUTPUT"
           else
             echo "::notice::main moved on to ${HEAD_SHA}; its own run deploys it."
             echo "deploy=false" >> "$GITHUB_OUTPUT"
@@ -72,6 +77,10 @@ jobs:
     runs-on: ubuntu-latest
     # The release gate may wait for sibling checks (E2E, Sonar) to finish.
     timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+      packages: read
     # Job-level, so only runs that passed the eligibility job join the queue.
     concurrency:
       group: digitalocean-${{ github.event.inputs.environment || 'production' }}
@@ -79,7 +88,7 @@ jobs:
     environment: ${{ github.event.inputs.environment || 'production' }}
     env:
       DEPLOY_ENV: ${{ github.event.inputs.environment || 'production' }}
-      DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      DEPLOY_SHA: ${{ needs.eligibility.outputs.sha }}
       IMAGE_NAME: ghcr.io/${{ github.repository }}
       DO_HOST: ${{ vars.DO_HOST }}
       DO_SSH_USER: ${{ vars.DO_SSH_USER || 'deploy' }}
@@ -89,7 +98,7 @@ jobs:
       - name: Check out the commit being deployed
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ needs.eligibility.outputs.sha }}
 
       - name: Check the DigitalOcean connection is configured
         env:
