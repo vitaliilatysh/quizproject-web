@@ -23,8 +23,13 @@ permissions:
   packages: read
 
 jobs:
-  deploy:
-    name: Deploy to DigitalOcean
+  # Decides, before anything joins the production deploy queue, whether this
+  # run should deploy at all. Only eligible runs reach the queued job below, so
+  # a failed delivery or a stale, superseded one can never replace a pending
+  # deployment (GitHub replaces the pending run in a concurrency group even
+  # with cancel-in-progress: false).
+  eligibility:
+    name: Decide whether to deploy
     # A successful image delivery from the default branch deploys straight to
     # production: the single Droplet has no separate staging stack. The trigger
     # only starts the run; the signature check and the release gate below still
@@ -37,10 +42,37 @@ jobs:
               || github.event.workflow_run.event == 'workflow_dispatch')
           && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      deploy: ${{ steps.head.outputs.deploy }}
+    steps:
+      - name: Skip automatic runs for commits that are no longer the branch head
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        shell: bash
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" != workflow_run ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          HEAD_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)"
+          if [ "${HEAD_SHA}" = "${DEPLOY_SHA}" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::main moved on to ${HEAD_SHA}; its own run deploys it."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    name: Deploy to DigitalOcean
+    needs: eligibility
+    if: needs.eligibility.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
     # The release gate may wait for sibling checks (E2E, Sonar) to finish.
     timeout-minutes: 45
-    # Job-level, so a delivery that the `if` above rejects (failed, cancelled)
-    # never enters the queue and cannot replace a pending manual rollback.
+    # Job-level, so only runs that passed the eligibility job join the queue.
     concurrency:
       group: digitalocean-${{ github.event.inputs.environment || 'production' }}
       cancel-in-progress: false
@@ -117,8 +149,9 @@ jobs:
             --wait-seconds 1500 \
             --workflow ci.yml --workflow sonarqube.yml --workflow container.yml --workflow e2e.yml
 
-      # Deliveries can finish out of order, and a queued older run would
-      # otherwise roll production back after a newer one. An automatic run only
+      # Checked again here: the branch may have moved while this run waited in
+      # the queue or at the release gate, and an older run must not roll
+      # production back after a newer one. An automatic run only
       # ships the commit that is still the head of main; the newer commit's
       # own run deploys it. Manual dispatches (including rollbacks) are exempt.
       - name: Skip automatic deploys of superseded commits

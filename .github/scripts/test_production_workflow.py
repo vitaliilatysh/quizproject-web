@@ -39,7 +39,7 @@ class ProductionWorkflowTest(unittest.TestCase):
         steps = workflow.split("      - name: ")
         gate = next(step for step in steps if step.startswith("Require successful checks before production\n"))
         self.assertIn("--wait-seconds 1500", gate)
-        timeout = int(re.search(r"^    timeout-minutes: (\d+)$", workflow, re.MULTILINE).group(1))
+        timeout = max(int(m) for m in re.findall(r"^    timeout-minutes: (\d+)$", workflow, re.MULTILINE))
         self.assertGreater(timeout * 60, 1500)
 
     def test_only_eligible_runs_join_the_deploy_queue(self):
@@ -47,6 +47,13 @@ class ProductionWorkflowTest(unittest.TestCase):
         self.assertNotIn("\nconcurrency:", workflow)
         job = workflow[workflow.index("\njobs:"):]
         self.assertLess(job.index("    if: >-"), job.index("    concurrency:\n      group: digitalocean-"))
+        deploy = job[job.index("\n  deploy:\n"):]
+        self.assertIn("    needs: eligibility\n    if: needs.eligibility.outputs.deploy == 'true'\n", deploy)
+        self.assertIn("    concurrency:\n", deploy)
+        eligibility = job[:job.index("\n  deploy:\n")]
+        self.assertNotIn("    concurrency:", eligibility)
+        self.assertIn('commits/main" --jq .sha', eligibility)
+        self.assertIn('echo "deploy=false"', eligibility)
         self.assertIn("      cancel-in-progress: false\n", job)
 
     def test_automatic_deploys_never_roll_back_to_a_superseded_commit(self):
