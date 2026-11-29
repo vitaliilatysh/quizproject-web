@@ -68,6 +68,14 @@ export function useAttempts({
     async (attemptId: number): Promise<void> => {
       if (!session || !Number.isInteger(attemptId) || attemptId <= 0 || requests.current.has(attemptId))
         return;
+      // A sign-in commits the new session and the return-to route together when
+      // the hashchange lands before React renders. This hook's effects then run
+      // before App's handover effect, so the session already names the incoming
+      // reader while activeAccount still names the outgoing one. A request sent
+      // now is discarded on arrival, and the reset that follows clears the guard
+      // and asks again: two requests for one page. Wait for the handover instead;
+      // its reset replaces the state this effect depends on, so it runs again.
+      if (activeAccount.current !== session.username) return;
       const requestedBy = session.username;
       const generation = requestGeneration.current;
       requests.current.add(attemptId);
