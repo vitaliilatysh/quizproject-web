@@ -29,12 +29,14 @@ class Site(http.server.BaseHTTPRequestHandler):
         self.seen.append(self.path)
         status, content_type, body = self.routes.get(self.path, (404, "text/plain", b"missing"))
         if body == b"TRUNCATE":
-            # Promise more than is sent, then close: the client reads an IncompleteRead.
+            # Announce a longer chunk, then close: the client raises IncompleteRead.
+            self.protocol_version = "HTTP/1.1"
             self.send_response(status)
             self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", "100")
+            self.send_header("Transfer-Encoding", "chunked")
             self.end_headers()
-            self.wfile.write(b'{"total')
+            self.wfile.write(b'40\r\n{"total')
+            self.wfile.flush()
             self.close_connection = True
             return
         self.send_response(status)
