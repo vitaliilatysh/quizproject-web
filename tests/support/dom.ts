@@ -233,3 +233,22 @@ export async function settleUntil(ready: () => boolean, { rounds = 25 } = {}): P
 }
 
 export { act };
+
+/** Navigate the hash router the way a click on a link would. */
+export function goTo(hash: string): void {
+  act(() => {
+    window.location.hash = hash;
+    window.dispatchEvent(new window.Event("hashchange"));
+  });
+}
+
+/** A promise a test settles by hand, to hold a request open at a chosen moment. */
+export function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}

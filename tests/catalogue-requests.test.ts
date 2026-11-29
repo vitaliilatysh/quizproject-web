@@ -2,20 +2,10 @@ import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
 import { useQuizCatalogue } from "../src/features/catalogue/use-quiz-catalogue.js";
 import type { CatalogueSummary, Paged, Quiz } from "../src/types.js";
-import { act, closeBrowser, openBrowser, render } from "./support/dom.js";
+import { act, closeBrowser, deferred, openBrowser, render } from "./support/dom.js";
 
 beforeEach(() => openBrowser());
 afterEach(() => closeBrowser());
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-}
 
 type Source = Parameters<typeof useQuizCatalogue>[0];
 interface Pending {

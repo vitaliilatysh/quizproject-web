@@ -6,7 +6,7 @@ import { useAuthActions } from "../src/features/auth/use-auth-actions.js";
 import { useAuthSession } from "../src/features/auth/use-auth-session.js";
 import { readSession, rememberPendingQuiz, writeSession } from "../src/session.js";
 import { fakeToken } from "./support/api-stub.js";
-import { act, closeBrowser, openBrowser, render, settle, submit, type } from "./support/dom.js";
+import { act, closeBrowser, deferred, openBrowser, render, settle, submit, type } from "./support/dom.js";
 
 const A = "https://first.example.com";
 const B = "https://second.example.com";
@@ -16,14 +16,6 @@ afterEach(() => {
   closeBrowser();
   globalThis.fetch = realFetch;
 });
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>(yes => {
-    resolve = yes;
-  });
-  return { promise, resolve };
-}
 
 function token(username: string) {
   return {
