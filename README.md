@@ -203,6 +203,7 @@ Playwright сам запускає локальний Vite; поза CI може
 | [Container delivery](.github/workflows/container.yml) | PR, push у `main`, вручну | Docker/Compose smoke-тести; публікація, SBOM/provenance і cosign |
 | [Dependabot auto-merge](.github/workflows/dependabot-auto-merge.yml) | після перевірок, кожні 15 хвилин, вручну | squash перевірених Dependabot PR |
 | [Deploy to DigitalOcean](.github/workflows/deploy-digitalocean.yml) | автоматично після delivery з `main`; вручну для rollback | release gates, перевірка підпису та rollout за digest |
+| [Publish release](.github/workflows/release.yml) | вручну з `main` (`version`, необов'язкові `sha`, `title`, `notes`) | GitHub-реліз із тегом на коміті `main`, лише якщо його release checks успішні й тег ще не існує |
 | [Configure DigitalOcean HTTPS](.github/workflows/configure-https.yml) | вручну з `main` | перевірка Caddy або ввімкнення довіреного HTTPS для публічного IP чи домену з відновленням попередніх налаштувань |
 
 SonarCloud потребує `SONAR_TOKEN`; job пропускається для запусків від `dependabot[bot]`.
