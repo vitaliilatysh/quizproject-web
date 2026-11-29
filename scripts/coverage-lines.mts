@@ -35,6 +35,7 @@ import { dirname, relative } from "node:path";
 import { transformSync } from "esbuild";
 
 import { TRANSFORM_OPTIONS, loaderFor } from "../tests/support/jsx.mts";
+import { addUnloadedSources } from "./coverage-sources.mts";
 
 interface V8Range {
   startOffset: number;
@@ -179,6 +180,11 @@ if (rangesByUrl.size === 0) {
   throw new Error(`No coverage for ${sourcePrefix} in ${coverageDir}. Did the suite run?`);
 }
 
+// A file no test imports never appears in a V8 report, so without this it would
+// be left out of the total rather than counted as missed. See
+// coverage-sources.mts for why type-only files need no exception.
+const unloaded = new Set(await addUnloadedSources(rangesByUrl, fileURLToPath(sourcePrefix)));
+
 let totalExecutable = 0;
 let totalCovered = 0;
 const shortfalls: string[] = [];
@@ -220,7 +226,8 @@ for (const url of [...rangesByUrl.keys()].sort()) {
 
   if (missed.length > 0) {
     const listed = missed.sort((a, b) => a - b).join(", ");
-    shortfalls.push(`  ${relative(fileURLToPath(root), fileURLToPath(url))}: ${listed}`);
+    const note = unloaded.has(url) ? " (no test loads this file)" : "";
+    shortfalls.push(`  ${relative(fileURLToPath(root), fileURLToPath(url))}${note}: ${listed}`);
   }
 }
 
