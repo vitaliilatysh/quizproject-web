@@ -201,13 +201,15 @@ Playwright сам запускає локальний Vite; поза CI може
 | [Full-stack E2E](.github/workflows/e2e.yml) | PR, push у `main`, вручну | Playwright проти backend із джерел, MySQL і Redis |
 | [E2E against published API image](.github/workflows/e2e-published-image.yml) | щодня 03:00 UTC, вручну | той самий набір проти опублікованого backend image з перевіркою cosign |
 | [Container delivery](.github/workflows/container.yml) | PR, push у `main`, вручну | Docker/Compose smoke-тести; публікація, SBOM/provenance і cosign |
-| [Dependabot auto-merge](.github/workflows/dependabot-auto-merge.yml) | після перевірок, кожні 15 хвилин, вручну | squash перевірених Dependabot PR |
+| [Dependabot auto-merge](.github/workflows/dependabot-auto-merge.yml) | після перевірок, кожні 15 хвилин, вручну | squash перевірених patch/minor Dependabot PR |
 | [Deploy to DigitalOcean](.github/workflows/deploy-digitalocean.yml) | автоматично після delivery з `main`; вручну для rollback | release gates, перевірка підпису та rollout за digest |
 | [Publish release](.github/workflows/release.yml) | вручну з `main` (`version`, необов'язкові `sha`, `title`, `notes`) | GitHub-реліз із тегом на коміті `main`, лише якщо його release checks успішні й тег ще не існує |
 | [Configure DigitalOcean HTTPS](.github/workflows/configure-https.yml) | вручну з `main` | перевірка Caddy або ввімкнення довіреного HTTPS для публічного IP чи домену з відновленням попередніх налаштувань |
 
 SonarCloud потребує `SONAR_TOKEN`; job пропускається для запусків від `dependabot[bot]`.
-Auto-merge вимагає успішних CI, container, E2E та Sonar (з дозволеним пропуском
+Auto-merge мержить лише patch- і minor-оновлення (за метаданими `update-type` у коміті
+Dependabot); major-оновлення та PR без цих метаданих лишаються відкритими для ручного рев'ю.
+Також він вимагає успішних CI, container, E2E та Sonar (з дозволеним пропуском
 Sonar для Dependabot), актуального SHA, відсутності конфліктів і `Changes requested`.
 Після мержа він явно запускає перевірки й публікацію на `main`.
 
