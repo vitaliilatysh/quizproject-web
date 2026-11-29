@@ -18,6 +18,24 @@ WORKFLOWS = ["ci.yml", "container.yml", "sonarqube.yml", "e2e.yml"]
 SKIPPABLE = ["sonarqube.yml"]
 
 
+def dependabot_message(*entries):
+    """A commit message in the format Dependabot writes, one entry per dependency."""
+    body = "".join(entries)
+    return (
+        "deps: bump an example dependency\n\nBumps example from 1.0.0 to 1.1.0.\n\n"
+        f"---\nupdated-dependencies:\n{body}...\n\nSigned-off-by: dependabot[bot] <support@github.com>\n"
+    )
+
+
+def dependency(name="example", update_type="version-update:semver-minor", group=None):
+    lines = [f"- dependency-name: {name}\n", "  dependency-version: 1.1.0\n", "  dependency-type: direct:production\n"]
+    if update_type is not None:
+        lines.append(f"  update-type: {update_type}\n")
+    if group:
+        lines.append(f"  dependency-group: {group}\n")
+    return "".join(lines)
+
+
 def pull():
     return {
         "number": 1,
@@ -28,6 +46,7 @@ def pull():
         "draft": False,
         "state": "open",
         "mergeable": True,
+        "commits": 1,
     }
 
 
@@ -67,6 +86,11 @@ class FakeGitHub:
         self.reviews = []
         self.dispatched = []
         self.commit = {"sha": MERGED_SHA, "commit": {"message": "A human commit"}}
+        self.head_commit = {
+            "sha": SHA,
+            "author": {"login": "dependabot[bot]", "id": automation.BOT_ID},
+            "commit": {"message": dependabot_message(dependency())},
+        }
         self.merge_result = {"merged": True, "sha": MERGED_SHA}
         self.merge_error = None
         self.dispatch_error = None
@@ -91,6 +115,8 @@ class FakeGitHub:
     def get(self, path, query):
         if path == f"/repos/{REPO}/commits/main":
             return copy.deepcopy(self.commit)
+        if path == f"/repos/{REPO}/commits/{SHA}":
+            return copy.deepcopy(self.head_commit)
         if path == f"/repos/{REPO}/pulls":
             return copy.deepcopy(self.pulls if self.pulls is not None else [self.summary or self.pull])
         if path == f"/repos/{REPO}/pulls/1":
@@ -115,7 +141,7 @@ class MergePolicyTest(unittest.TestCase):
     def setUp(self):
         self.api = FakeGitHub()
         self.output = mock.patch("sys.stdout", new_callable=io.StringIO)
-        self.output.start()
+        self.stdout = self.output.start()
         self.addCleanup(self.output.stop)
 
     def run_automation(self):
@@ -155,6 +181,65 @@ class MergePolicyTest(unittest.TestCase):
                 self.api = FakeGitHub()
                 change(self.api.pull)
                 self.assert_blocked()
+
+    def test_patch_minor_and_all_routine_groups_merge(self):
+        for message in (
+            dependabot_message(dependency(update_type="version-update:semver-patch")),
+            dependabot_message(dependency()),
+            dependabot_message(
+                dependency("a", "version-update:semver-patch", group="spring"),
+                dependency("b", "version-update:semver-minor", group="spring"),
+            ),
+            dependabot_message(dependency()).replace("\n", "\r\n"),
+        ):
+            with self.subTest(message=message):
+                self.api = FakeGitHub()
+                self.api.head_commit["commit"]["message"] = message
+                self.assertEqual(1, self.run_automation())
+
+    def test_major_updates_stay_open_for_manual_review(self):
+        for message in (
+            dependabot_message(dependency(update_type="version-update:semver-major")),
+            dependabot_message(dependency("a", "version-update:semver-minor"), dependency("b", "version-update:semver-major")),
+        ):
+            with self.subTest(message=message):
+                self.api = FakeGitHub()
+                self.api.head_commit["commit"]["message"] = message
+                self.assert_blocked()
+                self.assertIn("PR #1: not a patch or minor update; left for manual review", self.stdout.getvalue())
+
+    def test_unclassified_or_untrusted_update_metadata_stays_open(self):
+        mutations = [
+            lambda api: api.head_commit["commit"].update(message="deps: bump example\n\nNo metadata here."),
+            lambda api: api.head_commit["commit"].update(message=dependabot_message()),
+            lambda api: api.head_commit["commit"].update(message=dependabot_message(dependency(update_type=None))),
+            lambda api: api.head_commit["commit"].update(
+                message=dependabot_message(dependency(), dependency("b", update_type=None))
+            ),
+            lambda api: api.head_commit["commit"].update(
+                message=dependabot_message(dependency(update_type="version-update:semver-unknown"))
+            ),
+            lambda api: api.head_commit.pop("commit"),
+            lambda api: api.head_commit.update(author=None),
+            lambda api: api.head_commit.update(author={"login": "a-person", "id": 42}),
+            lambda api: api.head_commit.update(sha=MERGED_SHA),
+            lambda api: api.pull.update(commits=2),
+            lambda api: api.pull.pop("commits"),
+        ]
+        for change in mutations:
+            with self.subTest(change=change):
+                self.api = FakeGitHub()
+                change(self.api)
+                self.assert_blocked()
+
+    def test_update_types_reads_every_dependency_entry(self):
+        message = dependabot_message(
+            dependency("a", "version-update:semver-patch"), dependency("b", None), dependency("c", "version-update:semver-major")
+        )
+        self.assertEqual(
+            ["version-update:semver-patch", None, "version-update:semver-major"], automation.update_types(message)
+        )
+        self.assertEqual([], automation.update_types("no metadata"))
 
     def test_conflicts_and_uncomputed_mergeability_wait(self):
         for mergeable in (False, None):

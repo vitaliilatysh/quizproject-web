@@ -12,6 +12,12 @@ import urllib.request
 BOT_ID = 49699333
 MERGE_MARKER = "[dependabot-auto-merge]"
 PASSING_CHECKS = {"success", "neutral", "skipped"}
+# Every deploy from the default branch reaches production, so only updates that
+# Dependabot classifies as patch or minor merge unattended. Majors, and anything
+# whose metadata cannot be read, stay open for a person to review.
+ROUTINE_UPDATES = {"version-update:semver-patch", "version-update:semver-minor"}
+METADATA = re.compile(r"^---\nupdated-dependencies:\n(.*?)^\.\.\.$", re.MULTILINE | re.DOTALL)
+UPDATE_TYPE = re.compile(r"^\s+update-type:\s*(\S+)\s*$", re.MULTILINE)
 
 
 class ApiError(RuntimeError):
@@ -121,6 +127,28 @@ def eligible(pull, repo, branch):
     )
 
 
+def update_types(message):
+    """Return the update-type of each dependency in Dependabot's commit metadata.
+
+    A dependency without an update-type yields None, so it can never count as routine.
+    """
+    block = METADATA.search(message.replace("\r\n", "\n"))
+    if block is None:
+        return []
+    entries = re.split(r"^- ", block.group(1), flags=re.MULTILINE)[1:]
+    return [(match.group(1) if (match := UPDATE_TYPE.search(entry)) else None) for entry in entries]
+
+
+def routine_update(pull, commit):
+    """True only for a single Dependabot commit whose every update is patch or minor."""
+    if pull.get("commits") != 1 or commit.get("sha") != pull["head"]["sha"]:
+        return False
+    if (commit.get("author") or {}).get("id") != BOT_ID:
+        return False
+    types = update_types(commit.get("commit", {}).get("message", ""))
+    return bool(types) and all(kind in ROUTINE_UPDATES for kind in types)
+
+
 def dispatch_missing(api, repo, branch, sha, workflows):
     runs = api.items(
         f"/repos/{repo}/actions/runs?event=workflow_dispatch&head_sha={sha}", "workflow_runs"
@@ -209,6 +237,11 @@ def run(api, repo, branch, required, allow_skipped=(), trigger_sha=None):
         if trigger_sha is not None and summary["head"]["sha"] != trigger_sha:
             continue
         pull = api.request("GET", f"/repos/{repo}/pulls/{summary['number']}")
+        if eligible(pull, repo, branch) and not routine_update(
+            pull, api.request("GET", f"/repos/{repo}/commits/{pull['head']['sha']}")
+        ):
+            print(f"PR #{summary['number']}: not a patch or minor update; left for manual review")
+            continue
         if not eligible(pull, repo, branch) or not ready(api, repo, branch, pull, required, allow_skipped):
             print(f"PR #{summary['number']}: waiting for the current head, checks, or conflict resolution")
             continue
