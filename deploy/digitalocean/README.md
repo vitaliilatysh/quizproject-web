@@ -37,3 +37,26 @@ permissions; credentials, database volumes and certificate storage are preserved
 
 After switching from HTTP to HTTPS, readers sign in again because browser storage
 belongs to the new origin. Frontend API requests continue to use `location.origin`.
+
+## Serving the site on a domain
+
+The same workflow moves the site from the IP to a domain such as `quizyourself.org`.
+The apex domain becomes the only application origin; `www.<domain>` and the
+Droplet IP answer with a permanent `308` redirect to it. The IP keeps its own
+certificate as the no-SNI default, so old `https://<DO_HOST>` links still redirect
+without a browser warning.
+
+1. At the DNS provider, create `A` records for `@` and `www` pointing to `DO_HOST`.
+   Do not add `AAAA` records unless the Droplet has IPv6 enabled.
+2. Deploy the current frontend configuration using **Deploy to DigitalOcean**.
+3. Run **Configure DigitalOcean HTTPS** with `mode=inspect` and `domain=<domain>`.
+   The output must show `dns_points_to_droplet` as `true` for both names.
+4. Run it with `mode=enable` and the same domain. It sets the backend's
+   `PUBLIC_ORIGIN` (and so CORS) to `https://<domain>`, sets the edge's
+   `SITE_ADDRESS`, `REDIRECT_ADDRESSES` and `CANONICAL_ORIGIN`, recreates only API
+   and Caddy, then verifies the domain, the API and all three redirects. A failure
+   restores the previous settings.
+
+Enabling refuses to change anything while either DNS name does not resolve to the
+Droplet. Running the workflow again without a domain returns to the IP origin.
+As with the IP switch, readers sign in again once on the new origin.

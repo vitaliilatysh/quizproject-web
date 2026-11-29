@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Enable trusted IP HTTPS on an existing stack, preserving private credentials."""
+"""Enable trusted HTTPS for the Droplet IP or a domain, preserving private credentials."""
 import argparse
 import fcntl
 import ipaddress
@@ -18,6 +18,7 @@ import time
 
 DOCKER = ["docker", "--host=unix:///var/run/docker.sock"]
 CLEAN_ENV = {"APP_IMAGE", "DEPLOY_ENV", "PUBLIC_ORIGIN", "SITE_ADDRESS", "TLS_SERVER_NAME",
+             "REDIRECT_ADDRESSES", "CANONICAL_ORIGIN",
              "HTTP_PORT", "HTTPS_PORT", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS",
              "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"}
 
@@ -29,13 +30,32 @@ def read_private(path):
     return path.read_text()
 
 
+DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
+
+
+def public_domain(value):
+    if not DOMAIN.fullmatch(value) or len(value) > 253 or value.startswith("www."):
+        raise ValueError("Use the apex domain in lowercase, for example quizyourself.org.")
+    return value
+
+
+def resolves_to(name, host):
+    try:
+        found = {item[4][0] for item in socket.getaddrinfo(name, 443, socket.AF_INET, socket.SOCK_STREAM)}
+    except OSError:
+        found = set()
+    return found == {host}
+
+
 def replace_settings(text, values):
     lines = text.splitlines(keepends=True)
     for key, value in values.items():
         positions = [i for i, line in enumerate(lines) if line.startswith(key + "=")]
         if len(positions) > 1:
             raise ValueError("Duplicate public deployment setting.")
-        if positions:
+        if value is None:
+            lines = [line for i, line in enumerate(lines) if i not in positions]
+        elif positions:
             lines[positions[0]] = f"{key}={value}\n"
         else:
             if lines and not lines[-1].endswith("\n"):
@@ -92,12 +112,12 @@ def trusted_tls(host):
     context = ssl.create_default_context()
     with socket.create_connection(("127.0.0.1", 443), timeout=5) as connection:
         with context.wrap_socket(connection, server_hostname=host) as stream:
-            certificate = stream.getpeercert()
+            # The verified handshake is the result; Production health tracks expiry.
             stream.sendall(f"GET /healthz HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
             status = stream.recv(4096).split(b"\r\n", 1)[0].split()
             if len(status) < 2 or status[1] != b"200":
                 raise RuntimeError("TLS listener did not return a healthy response.")
-    return {"host": host, "expires_at": certificate["notAfter"], "tls_verified": True}
+    return {"host": host, "tls_verified": True}
 
 
 def wait_tls(host, seconds=180):
@@ -115,12 +135,14 @@ def interrupted(_signum, _frame):
     raise RuntimeError("HTTPS setup was interrupted.")
 
 
-def configure(root, host, mode, operation):
+def configure(root, host, mode, operation, domain=None):
     address = ipaddress.IPv4Address(host)
     if not address.is_global or str(address) != host:
         raise ValueError("Use the Droplet's canonical public IPv4 address.")
     if not re.fullmatch(r"[0-9]+-[0-9]+", operation):
         raise ValueError("Expected a GitHub run-attempt operation ID.")
+    if domain is not None:
+        public_domain(domain)
     base = root.resolve(strict=True) / "production"
     with (base / ".deploy.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -144,25 +166,44 @@ def configure(root, host, mode, operation):
         match = re.match(r"v(\d+)\.(\d+)\.", version)
         if not match or tuple(map(int, match.groups())) < (2, 11):
             raise ValueError("Trusted IP certificates require Caddy 2.11 or newer.")
+        dns = None
+        if domain is not None:
+            dns = {name: resolves_to(name, host) for name in (domain, "www." + domain)}
         if mode == "inspect":
             print(json.dumps({"caddy_version": version, "backend_release": backend_release.name,
-                              "frontend_release": frontend_release.name, "host": host}))
+                              "frontend_release": frontend_release.name, "host": host,
+                              "domain": domain, "dns_points_to_droplet": dns}))
             return
-        origin = "https://" + host
+        if dns is not None and not all(dns.values()):
+            raise ValueError("Point the domain and www A records at the Droplet before enabling it.")
+        public = domain or host
+        origin = "https://" + public
+        frontend_settings = {"SITE_ADDRESS": origin, "TLS_SERVER_NAME": host,
+                             "HTTP_PORT": "80", "HTTPS_PORT": "443",
+                             "REDIRECT_ADDRESSES": None, "CANONICAL_ORIGIN": None}
+        if domain is not None:
+            # Browsers omit SNI for an IP, so the IP stays the default certificate
+            # and old IP links get a trusted redirect to the domain.
+            frontend_settings.update({"SITE_ADDRESS": domain,
+                                      "REDIRECT_ADDRESSES": f"www.{domain}, {host}",
+                                      "CANONICAL_ORIGIN": origin})
         old = {backend / ".env": read_private(backend / ".env"), frontend / ".env": read_private(frontend / ".env")}
         candidate = {
             backend / ".env": replace_settings(old[backend / ".env"], {"PUBLIC_ORIGIN": origin}),
-            frontend / ".env": replace_settings(old[frontend / ".env"], {
-                "SITE_ADDRESS": origin, "TLS_SERVER_NAME": host, "HTTP_PORT": "80", "HTTPS_PORT": "443"}),
+            frontend / ".env": replace_settings(old[frontend / ".env"], frontend_settings),
         }
         if candidate == old:
-            print(json.dumps(trusted_tls(host)))
+            trusted_tls(public)
+            print(json.dumps({"host": public, "tls_verified": True, "unchanged": True}))
             return
         caddyfile = (frontend_release / "Caddyfile").read_text()
         if "profile shortlived" not in caddyfile or "TLS_SERVER_NAME" not in caddyfile:
             raise ValueError("Deploy the IP HTTPS frontend configuration first.")
         if "TLS_SERVER_NAME" not in (frontend_release / "compose.yaml").read_text():
             raise ValueError("Deploy the updated edge environment first.")
+        if domain is not None and not all("REDIRECT_ADDRESSES" in (frontend_release / name).read_text()
+                                          for name in ("Caddyfile", "compose.yaml")):
+            raise ValueError("Deploy the domain frontend configuration first.")
         # Keep the last private environment files for operator recovery, not Actions artifacts.
         backups = base / "https-backups"
         if backups.is_symlink():
@@ -181,7 +222,7 @@ def configure(root, host, mode, operation):
             command(frontend_args + ["config", "--quiet"])
             restart(backend_args, "api")
             restart(frontend_args, "edge")
-            result = wait_tls(host)
+            result = wait_tls(public)
         except Exception:
             for path, text in old.items():
                 private_write(path, text)
@@ -203,9 +244,10 @@ def main():
     parser.add_argument("--host", required=True)
     parser.add_argument("--mode", choices=("inspect", "enable", "rollback"), default="inspect")
     parser.add_argument("--operation", required=True)
+    parser.add_argument("--domain", help="Serve the site on this apex domain; www and the IP redirect to it.")
     arguments = parser.parse_args()
     try:
-        configure(arguments.root, arguments.host, arguments.mode, arguments.operation)
+        configure(arguments.root, arguments.host, arguments.mode, arguments.operation, arguments.domain)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print(str(error), file=sys.stderr)
         return 1

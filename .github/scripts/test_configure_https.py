@@ -12,6 +12,7 @@ SPEC = importlib.util.spec_from_file_location("configure_https", ROOT / "deploy/
 HTTPS = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(HTTPS)
 HOST = "164.92.163.71"
+DOMAIN = "quizyourself.org"
 
 
 class HttpsTest(unittest.TestCase):
@@ -29,8 +30,8 @@ class HttpsTest(unittest.TestCase):
             HTTPS.private_write(folder / ".env", text)
             self.before[folder / ".env"] = text
             HTTPS.private_write(release / "image.env", "APP_IMAGE=verified\nDEPLOY_ENV=production\n")
-            (release / "compose.yaml").write_text("TLS_SERVER_NAME\n")
-            (release / "Caddyfile").write_text("profile shortlived\nTLS_SERVER_NAME\n")
+            (release / "compose.yaml").write_text("TLS_SERVER_NAME\nREDIRECT_ADDRESSES\n")
+            (release / "Caddyfile").write_text("profile shortlived\nTLS_SERVER_NAME\nREDIRECT_ADDRESSES\n")
         self.calls = []
         def command(arguments):
             self.calls.append(arguments)
@@ -42,11 +43,14 @@ class HttpsTest(unittest.TestCase):
         self.command = patch.object(HTTPS, "command", side_effect=command)
         self.command.start()
         self.addCleanup(self.command.stop)
+        self.dns = patch.object(HTTPS, "resolves_to", return_value=True)
+        self.dns.start()
+        self.addCleanup(self.dns.stop)
 
-    def configure(self, mode="enable", operation="2-1", host=HOST):
+    def configure(self, mode="enable", operation="2-1", host=HOST, domain=None):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            HTTPS.configure(self.root, host, mode, operation)
+            HTTPS.configure(self.root, host, mode, operation, domain)
         return output.getvalue()
 
     def test_inspection_does_not_write_or_restart(self):
@@ -158,6 +162,52 @@ class HttpsTest(unittest.TestCase):
         for path, old in self.before.items():
             self.assertEqual(path.read_text(), old)
         self.assertEqual([call[-1] for call in self.calls], ["api", "edge"])
+
+    def test_domain_becomes_the_origin_and_redirects_www_and_ip(self):
+        with patch.object(HTTPS, "wait_tls", return_value={"tls_verified": True}) as wait:
+            self.configure(domain=DOMAIN)
+        wait.assert_called_once_with(DOMAIN)
+        backend = (self.root / "production/backend/.env").read_text()
+        frontend = (self.root / "production/frontend/.env").read_text()
+        self.assertIn("PUBLIC_ORIGIN=https://" + DOMAIN + "\n", backend)
+        self.assertIn("PASSWORD='private-value$#'\n", backend)
+        self.assertIn("SITE_ADDRESS=" + DOMAIN + "\n", frontend)
+        self.assertIn("TLS_SERVER_NAME=" + HOST + "\n", frontend)
+        self.assertIn(f"REDIRECT_ADDRESSES=www.{DOMAIN}, {HOST}\n", frontend)
+        self.assertIn("CANONICAL_ORIGIN=https://" + DOMAIN + "\n", frontend)
+        self.assertEqual([call[-1] for call in self.calls if "up" in call], ["api", "edge"])
+
+    def test_domain_without_dns_cannot_change_environment(self):
+        HTTPS.resolves_to.return_value = False
+        output = self.configure("inspect", domain=DOMAIN)
+        self.assertIn('"dns_points_to_droplet"', output)
+        with self.assertRaisesRegex(ValueError, "A records"):
+            self.configure(domain=DOMAIN)
+        for path, old in self.before.items():
+            self.assertEqual(path.read_text(), old)
+        self.assertFalse(any("up" in call for call in self.calls))
+
+    def test_invalid_domain_cannot_reach_docker(self):
+        for domain in ("www." + DOMAIN, "Quiz.org", "localhost", "a..org", "x.org'; rm -rf /"):
+            with self.subTest(domain=domain), self.assertRaises(ValueError):
+                self.configure(domain=domain)
+        self.assertEqual(self.calls, [])
+
+    def test_domain_requires_the_redirect_proxy_configuration(self):
+        (self.root / "production/frontend/releases/1-1/Caddyfile").write_text("profile shortlived\nTLS_SERVER_NAME\n")
+        with self.assertRaisesRegex(ValueError, "domain frontend configuration"):
+            self.configure(domain=DOMAIN)
+        for path, old in self.before.items():
+            self.assertEqual(path.read_text(), old)
+
+    def test_returning_to_the_ip_removes_domain_redirects(self):
+        with patch.object(HTTPS, "wait_tls", return_value={}):
+            self.configure(domain=DOMAIN)
+            self.configure(operation="3-1")
+        frontend = (self.root / "production/frontend/.env").read_text()
+        self.assertIn("SITE_ADDRESS=https://" + HOST + "\n", frontend)
+        self.assertNotIn("REDIRECT_ADDRESSES", frontend)
+        self.assertNotIn("CANONICAL_ORIGIN", frontend)
 
 
 if __name__ == "__main__":

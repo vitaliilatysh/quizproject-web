@@ -40,6 +40,19 @@ assert all(issuer['ca']=='https://acme-v02.api.letsencrypt.org/directory' for is
 servers=config['apps']['http']['servers'].values()
 assert any(policy.get('default_sni')=='192.0.2.10' for server in servers for policy in server.get('tls_connection_policies',[]))
 PY
+# The domain layout keeps the IP as the no-SNI default and redirects www and the IP.
+compose exec -T -e SITE_ADDRESS=quiz.example.org -e TLS_SERVER_NAME=192.0.2.10 \
+  -e "REDIRECT_ADDRESSES=www.quiz.example.org, 192.0.2.10" -e CANONICAL_ORIGIN=https://quiz.example.org \
+  edge caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile > "$temporary/domain-tls.json"
+python3 - "$temporary/domain-tls.json" <<'PY'
+import json,sys
+config=json.load(open(sys.argv[1]))
+routes=[route for server in config['apps']['http']['servers'].values() for route in server.get('routes',[])]
+hosts={tuple(match['host']) for route in routes for match in route.get('match',[]) if 'host' in match}
+assert ('quiz.example.org',) in hosts and ('www.quiz.example.org','192.0.2.10') in hosts
+assert 'https://quiz.example.org{http.request.uri}' in json.dumps(routes)
+assert '"status_code": 308' in json.dumps(routes)
+PY
 curl --fail --silent --show-error http://127.0.0.1:18080/healthz | grep -qx ok
 curl --fail --silent --show-error http://127.0.0.1:18080/api/v1/quizzes | grep -q compose-routing
 curl --fail --silent --show-error http://127.0.0.1:18080/runtime-config.js | grep -q 'globalThis.location.origin'
