@@ -3,7 +3,7 @@
 React-клієнт для [Quiz Project API](https://github.com/vitaliilatysh/quizproject):
 каталог тестів, проходження, історія результатів і адміністративна панель.
 
-Публічний застосунок: [http://164.92.163.71/](http://164.92.163.71/).
+Публічний застосунок: [https://quizyourself.org/](https://quizyourself.org/).
 
 ## Можливості
 
