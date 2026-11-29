@@ -23,25 +23,29 @@ permissions:
   packages: read
 
 concurrency:
-  group: digitalocean-${{ github.event.inputs.environment || 'staging' }}
+  group: digitalocean-${{ github.event.inputs.environment || 'production' }}
   cancel-in-progress: false
 
 jobs:
   deploy:
     name: Deploy to DigitalOcean
-    # Automatic staging is opt-in: a single production Droplet must not get a
-    # second database/stack just because a default-branch image was published.
+    # A successful image delivery from the default branch deploys straight to
+    # production: the single Droplet has no separate staging stack. The trigger
+    # only starts the run; the signature check and the release gate below still
+    # decide whether anything reaches the server. workflow_dispatch deliveries
+    # are the ones Dependabot auto-merge starts with GITHUB_TOKEN.
     if: >-
       github.event_name == 'workflow_dispatch'
-      || (vars.DO_STAGING_ENABLED == 'true'
-          && github.event.workflow_run.conclusion == 'success'
-          && github.event.workflow_run.event == 'push'
+      || (github.event.workflow_run.conclusion == 'success'
+          && (github.event.workflow_run.event == 'push'
+              || github.event.workflow_run.event == 'workflow_dispatch')
           && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    environment: ${{ github.event.inputs.environment || 'staging' }}
+    # The release gate may wait for sibling checks (E2E, Sonar) to finish.
+    timeout-minutes: 45
+    environment: ${{ github.event.inputs.environment || 'production' }}
     env:
-      DEPLOY_ENV: ${{ github.event.inputs.environment || 'staging' }}
+      DEPLOY_ENV: ${{ github.event.inputs.environment || 'production' }}
       DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
       IMAGE_NAME: ghcr.io/${{ github.repository }}
       DO_HOST: ${{ vars.DO_HOST }}
@@ -109,9 +113,27 @@ jobs:
           python3 .github/scripts/verify_release.py \
             --repo "${GITHUB_REPOSITORY}" --branch main \
             --sha "${IMAGE_SHA}" --sha "${DEPLOY_SHA}" \
+            --wait-seconds 1500 \
             --workflow ci.yml --workflow sonarqube.yml --workflow container.yml --workflow e2e.yml
 
+      # Deliveries can finish out of order, and a queued older run would
+      # otherwise roll production back after a newer one. An automatic run only
+      # ships the commit that is still the head of main; the newer commit's
+      # own run deploys it. Manual dispatches (including rollbacks) are exempt.
+      - name: Skip automatic deploys of superseded commits
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          HEAD_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)"
+          if [ "${HEAD_SHA}" != "${DEPLOY_SHA}" ]; then
+            echo "::notice::main moved on to ${HEAD_SHA}; its own run deploys it."
+            echo "SUPERSEDED_BY=${HEAD_SHA}" >> "$GITHUB_ENV"
+          fi
+
       - name: Deploy the verified image over SSH
+        if: env.SUPERSEDED_BY == ''
         env:
           DO_SSH_KEY: ${{ secrets.DO_SSH_KEY }}
           DO_KNOWN_HOSTS: ${{ secrets.DO_KNOWN_HOSTS }}
@@ -129,5 +151,9 @@ jobs:
             echo "### DigitalOcean / ${DEPLOY_ENV}"
             echo "Image: ${DIGEST_REF:-unresolved}"
             echo "Commit: ${DEPLOY_SHA}"
+            echo "Trigger: ${GITHUB_EVENT_NAME}"
+            if [ -n "${SUPERSEDED_BY:-}" ]; then
+              echo "Not deployed: superseded by ${SUPERSEDED_BY}"
+            fi
             echo "Result: ${RESULT}"
           } >> "$GITHUB_STEP_SUMMARY"

@@ -202,7 +202,7 @@ Playwright сам запускає локальний Vite; поза CI може
 | [E2E against published API image](.github/workflows/e2e-published-image.yml) | щодня 03:00 UTC, вручну | той самий набір проти опублікованого backend image з перевіркою cosign |
 | [Container delivery](.github/workflows/container.yml) | PR, push у `main`, вручну | Docker/Compose smoke-тести; публікація, SBOM/provenance і cosign |
 | [Dependabot auto-merge](.github/workflows/dependabot-auto-merge.yml) | після перевірок, кожні 15 хвилин, вручну | squash перевірених Dependabot PR |
-| [Deploy to DigitalOcean](.github/workflows/deploy-digitalocean.yml) | production вручну; staging за opt-in | release gates, перевірка підпису та rollout за digest |
+| [Deploy to DigitalOcean](.github/workflows/deploy-digitalocean.yml) | автоматично після delivery з `main`; вручну для rollback | release gates, перевірка підпису та rollout за digest |
 | [Configure DigitalOcean HTTPS](.github/workflows/configure-https.yml) | вручну з `main` | перевірка Caddy або ввімкнення довіреного HTTPS для публічного IP чи домену з відновленням попередніх налаштувань |
 
 SonarCloud потребує `SONAR_TOKEN`; job пропускається для запусків від `dependabot[bot]`.
@@ -227,19 +227,23 @@ HTTPS можна ввімкнути й без домену: Caddy 2.11+ отри
 origin застосунку, а `www` та IP переадресовуються на нього кодом 308. Деталі:
 [deploy/digitalocean/README.md](deploy/digitalocean/README.md).
 
-Ручний production deploy:
+Production deploy автоматичний: після успішного Container delivery на `main`
+**Deploy to DigitalOcean** перевіряє cosign-підпис, чекає (до 25 хвилин) на успішні CI,
+SonarQube analysis і Full-stack E2E для того самого коміту та розгортає образ за digest.
+Впала або пропущена перевірка блокує deploy. Якщо `main` уже пішов далі, старіший запуск
+нічого не розгортає: новіший коміт розгорне себе сам.
 
-1. Дочекайтеся успішних CI, SonarQube analysis, Container delivery і Full-stack E2E на `main`.
-2. Відкрийте **Actions → Deploy to DigitalOcean → Run workflow**.
-3. Оберіть `main`, `environment=production`; порожній `image_tag` означає
-   опублікований `sha-<commit>` вибраної версії.
-4. Якщо оновлюєте обидва компоненти, спочатку розгорніть backend, потім frontend.
+Ручний запуск лишається для повторного deploy або rollback:
+
+1. Відкрийте **Actions → Deploy to DigitalOcean → Run workflow**.
+2. Оберіть `main`, `environment=production`; порожній `image_tag` означає
+   опублікований `sha-<commit>` вибраної версії, або вкажіть старіший тег.
+3. Якщо frontend залежить від нового API, спершу змерджіть backend
+   і дочекайтеся його deploy, потім frontend.
 
 У GitHub environment потрібні variable `DO_HOST` і secrets `DO_SSH_KEY`,
 `DO_KNOWN_HOSTS`; необов'язкові `DO_SSH_USER` і `DO_SSH_PORT` типово дорівнюють
-`deploy` і `22`. Staging автоматизується лише після
-окремого налаштування та `DO_STAGING_ENABLED=true`. Push у `main` публікує образ;
-production запускається вручну.
+`deploy` і `22`. Push у `main` публікує образ і автоматично розгортає його в production.
 
 Delivery публікує `ghcr.io/vitaliilatysh/quizproject-web:main` і `sha-<commit>`
 для `linux/amd64` та `linux/arm64`. Розгортання перевіряє cosign-підпис
