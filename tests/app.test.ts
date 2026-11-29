@@ -1127,3 +1127,64 @@ test("a handover does not leave the next reader waiting on a request that is not
   assert.match(view.text(), /Що таке JVM/, "olena's failure replaced the attempt borys was reading");
   assert.doesNotMatch(view.text(), /з’єднатися з API/, "olena's failure was reported onto borys's screen");
 });
+
+// The test above lost this race now and then: whether the sign-in's session and
+// its return-to route reached React in one commit depended on whether the
+// hashchange beat the render. When it did, the attempt was asked for once on the
+// outgoing reader's behalf, thrown away, and asked for again after the handover.
+// Moving the route from inside the session write makes that ordering certain.
+test("a sign-in that lands together with its return-to route asks for the attempt once", async () => {
+  let asked = 0;
+  const api = stubApi({
+    ...CATALOGUE,
+    "POST /api/v1/auth/login": loginResponse("borys"),
+    "POST /api/v1/auth/logout": { body: {} },
+    // Olena's request stays out, as in the test above, so nothing is cached
+    // for attempt 4 when Borys arrives.
+    "GET /api/v1/attempts/4": () => {
+      asked += 1;
+      return asked === 1 ? new Promise<never>(() => {}) : attemptBody(4)();
+    }
+  });
+
+  seedSession("olena");
+  goTo("#/attempt/4");
+  const view = render(App);
+  await settleUntil(() => api.countOf("GET /api/v1/attempts/4") === 1);
+
+  click(view.findAll("button").find(button => button.textContent === "Вийти"));
+  await settleUntil(() => view.query("input[name=username]") !== null);
+  // The moment the sign-in writes Borys's session, the route moves to the
+  // attempt in the same tick, before React has rendered the session. That is
+  // the ordering the test above met when its hashchange beat the render.
+  const storage = globalThis.sessionStorage;
+  globalThis.sessionStorage = new Proxy(storage, {
+    get(target, name) {
+      if (name === "setItem") {
+        return (key: string, value: string) => {
+          target.setItem(key, value);
+          if (key === "quizproject.session" && value.includes("borys")) {
+            window.location.hash = "#/attempt/4";
+            window.dispatchEvent(new window.Event("hashchange"));
+          }
+        };
+      }
+      const value: unknown = Reflect.get(target, name, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    }
+  });
+  try {
+    await signIn(view, "borys");
+  } finally {
+    globalThis.sessionStorage = storage;
+  }
+  await settleUntil(
+    () => view.query(".account-name")?.textContent === "borys" && /Що таке JVM/.test(view.text())
+  );
+
+  assert.equal(
+    api.countOf("GET /api/v1/attempts/4"),
+    2,
+    "borys's attempt was requested before the handover and then again after it"
+  );
+});
