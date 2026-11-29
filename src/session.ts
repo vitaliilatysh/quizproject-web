@@ -38,7 +38,7 @@ interface JwtPayload {
   roles?: unknown;
 }
 
-// Set by public/runtime-config.js, which Kubernetes overwrites per environment.
+// Set by public/runtime-config.js, which the deployment overwrites per environment.
 // Declared rather than assumed: it is absent in dev, and reading an undeclared
 // global is exactly the mistake the compiler should be catching elsewhere.
 declare global {
