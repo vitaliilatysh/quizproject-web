@@ -21,6 +21,25 @@ directory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 mode=$(stat -c '%a' "$root/.env")
 (( (8#$mode & 077) == 0 ))
 
+# Optional browser error tracking: SENTRY_DSN in the frontend's .env. The DSN
+# is public by design (every reader's browser needs it), but it is written into
+# a script every reader runs, so only the exact sentry.io shape gets through.
+# Caddy's /monitoring tunnel forwards to the one project this DSN names.
+sentry_dsn=''
+sentry_host=''
+sentry_project=''
+if [[ "$component" == frontend ]]; then
+  sentry_dsn=$(sed -n 's/^SENTRY_DSN=//p' "$root/.env" | tail -n 1)
+  if [[ -n "$sentry_dsn" && ! "$sentry_dsn" =~ ^https://[0-9a-f]{32}@(o[0-9]+\.ingest(\.[a-z]{2})?\.sentry\.io)/([0-9]+)$ ]]; then
+    echo 'SENTRY_DSN must look like https://<key>@o<org>.ingest.<region>.sentry.io/<project>.' >&2
+    exit 1
+  fi
+  if [[ -n "$sentry_dsn" ]]; then
+    sentry_host=${BASH_REMATCH[1]}
+    sentry_project=${BASH_REMATCH[3]}
+  fi
+fi
+
 # GitHub concurrency is per repository; this lock also serializes backend and
 # frontend jobs on the host. Both copies use the same environment-level lock.
 exec 9>"$base/$environment/.deploy.lock"
@@ -34,6 +53,10 @@ fi
 umask 077
 image_file=$(mktemp "$directory/.image.XXXXXXXX")
 printf 'APP_IMAGE=%s\nDEPLOY_ENV=%s\n' "$image" "$environment" > "$image_file"
+if [[ -n "$sentry_dsn" ]]; then
+  printf 'SENTRY_INGEST_HOST=%s\nSENTRY_PROJECT_ID=%s\n' "$sentry_host" "$sentry_project" >> "$image_file"
+  printf 'globalThis.QUIZ_PROJECT_SENTRY_DSN = "%s";\n' "$sentry_dsn" >> "$directory/runtime-config.js"
+fi
 mv -Tf -- "$image_file" "$directory/image.env"
 compose() {
   local release_dir=$1

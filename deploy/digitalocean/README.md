@@ -61,3 +61,22 @@ without a browser warning.
 Enabling refuses to change anything while either DNS name does not resolve to the
 Droplet. Running the workflow again without a domain returns to the IP origin.
 As with the IP switch, readers sign in again once on the new origin.
+
+## Browser error tracking (Sentry)
+
+Off until a DSN is configured. To turn it on, add one line to
+`/opt/quizproject/production/frontend/.env` on the Droplet and redeploy the
+frontend (any merge to `main`, or **Deploy DigitalOcean** with
+`workflow_dispatch`):
+
+```
+SENTRY_DSN=https://<key>@o<org>.ingest.<region>.sentry.io/<project>
+```
+
+`rollout.sh` checks its shape, appends it to that release's
+`runtime-config.js`, and gives Caddy the ingest host and project id for the
+`/monitoring` tunnel. The browser posts reports to `/monitoring` on the site's
+own origin, so the Content-Security-Policy stays `connect-src 'self'`, and Caddy
+forwards them only to that one project, without cookies or client addresses.
+Remove the line and redeploy to turn it off. The SDK is a separate chunk that
+is fetched only when a DSN is present.

@@ -144,6 +144,44 @@ if release=="2-1" and command==os.environ.get("FAKE_FAIL"): sys.exit(1)
         self.assertNotEqual(self.run_release().returncode,0)
         self.assertEqual(self.calls(),[])
 
+    # Browser error tracking (SENTRY_DSN in the frontend .env).
+    DSN="https://"+"0123456789abcdef"*2+"@o4507.ingest.de.sentry.io/4508"
+
+    def with_runtime_config(self, env_text):
+        (self.root/".env").write_text(env_text)
+        (self.release/"runtime-config.js").write_text("globalThis.QUIZ_PROJECT_API_URL = globalThis.location.origin;\n")
+
+    def test_without_a_dsn_the_page_gets_no_error_tracking(self):
+        self.with_runtime_config("MYSQL_PASSWORD=test-only-secret\n")
+        result=self.run_release()
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertNotIn("SENTRY",(self.release/"runtime-config.js").read_text())
+        self.assertNotIn("SENTRY",(self.release/"image.env").read_text())
+
+    def test_a_dsn_reaches_the_page_and_pins_the_tunnel_to_its_project(self):
+        self.with_runtime_config("SENTRY_DSN="+self.DSN+"\n")
+        result=self.run_release()
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn('globalThis.QUIZ_PROJECT_SENTRY_DSN = "'+self.DSN+'";',
+                      (self.release/"runtime-config.js").read_text())
+        image_env=(self.release/"image.env").read_text()
+        self.assertIn("SENTRY_INGEST_HOST=o4507.ingest.de.sentry.io\n",image_env)
+        self.assertIn("SENTRY_PROJECT_ID=4508\n",image_env)
+        self.assertEqual((self.release/"image.env").stat().st_mode & 0o777,0o600)
+
+    def test_a_dsn_that_could_inject_script_or_redirect_the_tunnel_is_refused(self):
+        for dsn in ('https://x@o1.ingest.sentry.io/1";alert(1);"',
+                    "https://"+"a"*32+"@evil.example/1",
+                    "https://"+"a"*32+"@o1.ingest.sentry.io.evil.example/1",
+                    "http://"+"a"*32+"@o1.ingest.sentry.io/1"):
+            with self.subTest(dsn=dsn):
+                self.with_runtime_config("SENTRY_DSN="+dsn+"\n")
+                result=self.run_release()
+                self.assertNotEqual(result.returncode,0)
+                self.assertIn("SENTRY_DSN must look like",result.stderr)
+                self.assertNotIn("SENTRY",(self.release/"runtime-config.js").read_text())
+                self.assertEqual(self.calls(),[])
+
 
 if __name__=="__main__":
     unittest.main()
