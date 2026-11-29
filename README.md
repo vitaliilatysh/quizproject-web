@@ -267,7 +267,6 @@ docker run --rm --read-only --tmpfs /tmp -p 127.0.0.1:8080:8080 quizproject-web:
 DigitalOcean Compose. Одна зміна адреси в runtime-конфігурації не дозволяє
 запити до іншого origin: для такого розгортання потрібно узгодити
 [CSP nginx](deploy/docker/nginx.conf) і CORS backend.
-`deploy/kubernetes` містить довідкові маніфести для окремого ручного розгортання.
 
 ## Сесії та діагностика
 

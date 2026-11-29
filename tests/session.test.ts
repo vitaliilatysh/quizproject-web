@@ -206,7 +206,7 @@ test("the API address prefers what was saved, then the runtime config, then loca
   assert.equal(
     readApiUrl(),
     "https://runtime.example.com",
-    "the address Kubernetes writes into runtime-config.js was ignored"
+    "the address the deployment writes into runtime-config.js was ignored"
   );
 
   writeApiUrl("https://saved.example.com");
