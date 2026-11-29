@@ -193,7 +193,8 @@ def configure(root, host, mode, operation, domain=None):
             frontend / ".env": replace_settings(old[frontend / ".env"], frontend_settings),
         }
         if candidate == old:
-            print(json.dumps(trusted_tls(public)))
+            trusted_tls(public)
+            print(json.dumps({"host": public, "tls_verified": True, "unchanged": True}))
             return
         caddyfile = (frontend_release / "Caddyfile").read_text()
         if "profile shortlived" not in caddyfile or "TLS_SERVER_NAME" not in caddyfile:
