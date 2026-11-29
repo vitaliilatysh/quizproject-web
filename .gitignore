@@ -13,3 +13,7 @@ outputs/
 work/
 .coverage-v8
 /deploy/digitalocean/.env
+
+# Python bytecode
+__pycache__/
+*.py[cod]
