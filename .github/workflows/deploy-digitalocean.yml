@@ -186,6 +186,31 @@ jobs:
             echo "SUPERSEDED_BY=${HEAD_SHA}" >> "$GITHUB_ENV"
           fi
 
+      # The fallback is whatever production runs right now, and the baseline
+      # says whether it was healthy. Only a rollout that turns a healthy
+      # production unhealthy is rolled back; an outage that predates it, or
+      # one in the other repository's stack, is left for a person.
+      - name: Record the release to fall back to
+        if: env.SUPERSEDED_BY == ''
+        env:
+          DO_SSH_KEY: ${{ secrets.DO_SSH_KEY }}
+          DO_KNOWN_HOSTS: ${{ secrets.DO_KNOWN_HOSTS }}
+          PUBLIC_ORIGIN: ${{ vars.DO_PUBLIC_ORIGIN }}
+        shell: bash
+        run: |
+          if [[ "${PUBLIC_ORIGIN}" != https://* ]]; then
+            echo "::warning::Set DO_PUBLIC_ORIGIN in the ${DEPLOY_ENV} environment to enable automatic rollback."
+            exit 0
+          fi
+          PREVIOUS_REF="$(bash deploy/digitalocean/ship.sh --current-image frontend "$DEPLOY_ENV")"
+          echo "PREVIOUS_REF=${PREVIOUS_REF}" >> "$GITHUB_ENV"
+          BASELINE=unhealthy
+          if python3 -B deploy/digitalocean/post_deploy_check.py --origin "$PUBLIC_ORIGIN" \
+              --component frontend --attempts 3 --interval 5; then
+            BASELINE=healthy
+          fi
+          echo "BASELINE=${BASELINE}" >> "$GITHUB_ENV"
+
       - name: Deploy the verified image over SSH
         if: env.SUPERSEDED_BY == ''
         env:
@@ -195,6 +220,54 @@ jobs:
         run: |
           bash deploy/digitalocean/ship.sh frontend "$DEPLOY_ENV" "$DIGEST_REF" \
             "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+      # Container health checks already passed inside the rollout; this one
+      # goes through the public edge, the way users reach the service.
+      - name: Check production through the public origin
+        if: env.SUPERSEDED_BY == '' && env.BASELINE == 'healthy'
+        env:
+          PUBLIC_ORIGIN: ${{ vars.DO_PUBLIC_ORIGIN }}
+        shell: bash
+        run: |
+          ROLLOUT_HEALTH=unhealthy
+          if python3 -B deploy/digitalocean/post_deploy_check.py --origin "$PUBLIC_ORIGIN" \
+              --component frontend --attempts 6 --interval 10; then
+            ROLLOUT_HEALTH=healthy
+          fi
+          echo "ROLLOUT_HEALTH=${ROLLOUT_HEALTH}" >> "$GITHUB_ENV"
+
+      - name: Roll back to the previous image when the rollout broke production
+        if: env.ROLLOUT_HEALTH == 'unhealthy'
+        env:
+          DO_SSH_KEY: ${{ secrets.DO_SSH_KEY }}
+          DO_KNOWN_HOSTS: ${{ secrets.DO_KNOWN_HOSTS }}
+          PUBLIC_ORIGIN: ${{ vars.DO_PUBLIC_ORIGIN }}
+        shell: bash
+        run: |
+          if [[ -z "${PREVIOUS_REF}" || "${PREVIOUS_REF}" == "${DIGEST_REF}" ]]; then
+            echo "::error::Production is unhealthy after the rollout and there is no earlier image to restore."
+            exit 1
+          fi
+          # The earlier image passed this check when it shipped; verify it again
+          # because its reference came back from the server.
+          cosign verify \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity-regexp \
+              '^https://github.com/vitaliilatysh/quizproject-web/\.github/workflows/container\.yml@refs/heads/main$' \
+            "${PREVIOUS_REF}" > /dev/null
+          echo "::error::Production is unhealthy after the rollout; restoring ${PREVIOUS_REF}."
+          bash deploy/digitalocean/ship.sh frontend "$DEPLOY_ENV" "$PREVIOUS_REF" \
+            "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-rollback"
+          echo "ROLLED_BACK_TO=${PREVIOUS_REF}" >> "$GITHUB_ENV"
+          if python3 -B deploy/digitalocean/post_deploy_check.py --origin "$PUBLIC_ORIGIN" \
+              --component frontend --attempts 6 --interval 10; then
+            echo "ROLLBACK_HEALTH=healthy" >> "$GITHUB_ENV"
+          else
+            echo "ROLLBACK_HEALTH=unhealthy" >> "$GITHUB_ENV"
+            echo "::error::Production is still unhealthy after the rollback."
+          fi
+          # The release itself failed, so the run must stay red.
+          exit 1
 
       - name: Summarise
         if: always()
@@ -208,6 +281,10 @@ jobs:
             echo "Trigger: ${GITHUB_EVENT_NAME}"
             if [ -n "${SUPERSEDED_BY:-}" ]; then
               echo "Not deployed: superseded by ${SUPERSEDED_BY}"
+            fi
+            echo "Public health before / after: ${BASELINE:-not checked} / ${ROLLOUT_HEALTH:-not checked}"
+            if [ -n "${ROLLED_BACK_TO:-}" ]; then
+              echo "Rolled back to: ${ROLLED_BACK_TO} (${ROLLBACK_HEALTH:-unknown})"
             fi
             echo "Result: ${RESULT}"
           } >> "$GITHUB_STEP_SUMMARY"

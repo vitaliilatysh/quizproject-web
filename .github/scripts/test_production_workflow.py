@@ -102,6 +102,38 @@ class ProductionWorkflowTest(unittest.TestCase):
         self.assertLess(workflow.index(build), workflow.index(check))
         self.assertLess(workflow.index(check), workflow.index("Run container smoke test"))
 
+    def test_a_rollout_that_breaks_a_healthy_production_is_rolled_back(self):
+        workflow = (ROOT / ".github/workflows/deploy-digitalocean.yml").read_text(encoding="utf-8")
+        steps = {step.split("\n", 1)[0]: step for step in workflow.split("      - name: ")}
+        record = steps["Record the release to fall back to"]
+        ship = steps["Deploy the verified image over SSH"]
+        check = steps["Check production through the public origin"]
+        rollback = steps["Roll back to the previous image when the rollout broke production"]
+        order = [workflow.index("      - name: " + name) for name in (
+            "Skip automatic deploys of superseded commits", "Record the release to fall back to",
+            "Deploy the verified image over SSH", "Check production through the public origin",
+            "Roll back to the previous image when the rollout broke production", "Summarise")]
+        self.assertEqual(order, sorted(order))
+        # The fallback and baseline are taken before anything changes on the host.
+        self.assertIn("if: env.SUPERSEDED_BY == ''", record)
+        self.assertIn("ship.sh --current-image frontend", record)
+        self.assertIn("--attempts 3", record)
+        self.assertIn('echo "BASELINE=${BASELINE}"', record)
+        self.assertIn("vars.DO_PUBLIC_ORIGIN", record)
+        # Only a production that was healthy before the rollout is judged by it.
+        self.assertIn("if: env.SUPERSEDED_BY == '' && env.BASELINE == 'healthy'", check)
+        self.assertIn("--component frontend", check)
+        self.assertIn("if: env.ROLLOUT_HEALTH == 'unhealthy'", rollback)
+        # The earlier image is verified again and shipped as a release of its own.
+        self.assertIn('"${PREVIOUS_REF}" == "${DIGEST_REF}"', rollback)
+        self.assertIn("vitaliilatysh/quizproject-web/\\.github/workflows/container\\.yml@refs/heads/main", rollback)
+        self.assertLess(rollback.index("cosign verify"), rollback.index("ship.sh"))
+        self.assertIn('-rollback"', rollback)
+        self.assertNotIn("-rollback", ship)
+        # A rolled-back release still fails the run.
+        self.assertTrue(rollback.rstrip().endswith("exit 1"))
+        self.assertIn("ROLLED_BACK_TO", steps["Summarise"])
+
     def test_delivery_trigger_matches_the_publisher(self):
         delivery = (ROOT / ".github/workflows/container.yml").read_text(encoding="utf-8")
         name = re.search(r"^name: (.+)$", delivery, re.MULTILINE).group(1)
