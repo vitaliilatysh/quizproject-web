@@ -22,11 +22,66 @@ class ProductionWorkflowTest(unittest.TestCase):
         self.assertLess(workflow.index("Verify the image signature"), workflow.index(gate))
         self.assertLess(workflow.index(gate), workflow.index("Deploy the verified image over SSH"))
 
-    def test_staging_trigger_keeps_its_existing_trust_boundary(self):
+    def test_automatic_trigger_keeps_its_trust_boundary(self):
         workflow = (ROOT / ".github/workflows/deploy-digitalocean.yml").read_text(encoding="utf-8")
+        self.assertIn("github.event.workflow_run.conclusion == 'success'", workflow)
         self.assertIn("github.event.workflow_run.event == 'push'", workflow)
+        self.assertIn("github.event.workflow_run.event == 'workflow_dispatch'", workflow)
+        self.assertNotIn("github.event.workflow_run.event == 'pull_request'", workflow)
         self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", workflow)
         self.assertIn("branches: [main]", workflow)
+
+    def test_automatic_deploys_go_to_production_through_the_gate(self):
+        workflow = (ROOT / ".github/workflows/deploy-digitalocean.yml").read_text(encoding="utf-8")
+        self.assertNotIn("DO_STAGING_ENABLED", workflow)
+        self.assertNotIn("|| 'staging'", workflow)
+        self.assertEqual(3, workflow.count("github.event.inputs.environment || 'production'"))
+        steps = workflow.split("      - name: ")
+        gate = next(step for step in steps if step.startswith("Require successful checks before production\n"))
+        self.assertIn("--wait-seconds 1500", gate)
+        timeout = max(int(m) for m in re.findall(r"^ {4}timeout-minutes: (\d+)$", workflow, re.MULTILINE))
+        self.assertGreater(timeout * 60, 1500)
+
+    def test_only_eligible_runs_join_the_deploy_queue(self):
+        workflow = (ROOT / ".github/workflows/deploy-digitalocean.yml").read_text(encoding="utf-8")
+        self.assertNotIn("\nconcurrency:", workflow)
+        job = workflow[workflow.index("\njobs:"):]
+        self.assertLess(job.index("    if: >-"), job.index("    concurrency:\n      group: digitalocean-"))
+        deploy = job[job.index("\n  deploy:\n"):]
+        self.assertIn("    needs: eligibility\n    if: needs.eligibility.outputs.deploy == 'true'\n", deploy)
+        self.assertIn("    concurrency:\n", deploy)
+        eligibility = job[:job.index("\n  deploy:\n")]
+        self.assertNotIn("    concurrency:", eligibility)
+        self.assertIn('commits/main" --jq .sha', eligibility)
+        self.assertIn('echo "deploy=false"', eligibility)
+        self.assertIn("      cancel-in-progress: false\n", job)
+
+    def test_deploy_checks_out_only_the_commit_eligibility_vouched_for(self):
+        workflow = (ROOT / ".github/workflows/deploy-digitalocean.yml").read_text(encoding="utf-8")
+        self.assertIn("permissions: {}\n", workflow)
+        deploy = workflow[workflow.index("\n  deploy:\n"):]
+        self.assertIn("DEPLOY_SHA: ${{ needs.eligibility.outputs.sha }}", deploy)
+        checkout = next(step for step in deploy.split("      - name: ")
+                        if step.startswith("Check out the commit being deployed\n"))
+        self.assertNotIn("ref:", checkout)
+        confirm = next(step for step in deploy.split("      - name: ")
+                       if step.startswith("Confirm the checkout is the commit being deployed\n"))
+        self.assertIn('"${CHECKED_OUT}" != "${DEPLOY_SHA}"', confirm)
+        self.assertIn("exit 1", confirm)
+        self.assertNotIn("workflow_run.head_sha", deploy)
+
+    def test_automatic_deploys_never_roll_back_to_a_superseded_commit(self):
+        workflow = (ROOT / ".github/workflows/deploy-digitalocean.yml").read_text(encoding="utf-8")
+        steps = workflow.split("      - name: ")
+        guard = next(step for step in steps if step.startswith("Skip automatic deploys of superseded commits\n"))
+        deploy = next(step for step in steps if step.startswith("Deploy the verified image over SSH\n"))
+        self.assertIn("if: github.event_name == 'workflow_run'", guard)
+        self.assertIn('commits/main" --jq .sha', guard)
+        self.assertIn('"${HEAD_SHA}" != "${DEPLOY_SHA}"', guard)
+        self.assertIn('SUPERSEDED_BY=${HEAD_SHA}', guard)
+        self.assertIn("if: env.SUPERSEDED_BY == ''", deploy)
+        self.assertLess(workflow.index("Require successful checks before production"), workflow.index(guard))
+        self.assertLess(workflow.index(guard), workflow.index(deploy))
 
     def test_published_images_include_the_revision_required_by_the_gate(self):
         workflow = (ROOT / ".github/workflows/container.yml").read_text(encoding="utf-8")
@@ -58,12 +113,11 @@ class ProductionWorkflowTest(unittest.TestCase):
         self.assertIn("python3 -B -m unittest discover -s .github/scripts -v", workflow)
 
 
-    def test_digitalocean_uses_verified_ssh_and_opt_in_staging(self):
+    def test_digitalocean_uses_verified_ssh(self):
         workflow = (ROOT / ".github/workflows/deploy-digitalocean.yml").read_text(encoding="utf-8")
         self.assertNotIn("OCI_CLI_", workflow)
         self.assertNotIn("OKE_CLUSTER_OCID", workflow)
         self.assertNotIn("configure-kubectl-oke", workflow)
-        self.assertIn("vars.DO_STAGING_ENABLED == 'true'", workflow)
         self.assertIn("secrets.DO_SSH_KEY", workflow)
         self.assertIn("secrets.DO_KNOWN_HOSTS", workflow)
         self.assertIn("cancel-in-progress: false", workflow)

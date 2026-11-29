@@ -12,7 +12,8 @@ The backend's `prepare-env.py` creates both server-side `.env` files together.
 The frontend workflow retains signed image digest verification, CI/Sonar/container
 and E2E release gates, strict SSH host verification, health checks, and rollback
 to the previous release. Runtime API configuration uses `location.origin`.
-Automatic staging must be explicitly enabled; production dispatch is manual.
+Every successful image delivery from `main` deploys to production automatically
+after those gates pass; a manual dispatch remains for redeploys and rollbacks.
 
 ## Trusted HTTPS without a domain
 
