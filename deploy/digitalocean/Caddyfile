@@ -17,6 +17,12 @@
 	}
 }
 
+# Extra hostnames (www, the bare IP) answer with a permanent redirect to the
+# canonical origin. Without a domain this matches a reserved, unused name.
+{$REDIRECT_ADDRESSES:http://redirect.invalid} {
+	redir {$CANONICAL_ORIGIN:http://redirect.invalid}{uri} 308
+}
+
 # Container health only; this listener is never published on the host.
 http://:8082 {
 	respond /healthz 200

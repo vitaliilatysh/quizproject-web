@@ -203,7 +203,7 @@ Playwright сам запускає локальний Vite; поза CI може
 | [Container delivery](.github/workflows/container.yml) | PR, push у `main`, вручну | Docker/Compose smoke-тести; публікація, SBOM/provenance і cosign |
 | [Dependabot auto-merge](.github/workflows/dependabot-auto-merge.yml) | після перевірок, кожні 15 хвилин, вручну | squash перевірених Dependabot PR |
 | [Deploy to DigitalOcean](.github/workflows/deploy-digitalocean.yml) | production вручну; staging за opt-in | release gates, перевірка підпису та rollout за digest |
-| [Configure DigitalOcean HTTPS](.github/workflows/configure-https.yml) | вручну з `main` | перевірка Caddy або ввімкнення довіреного HTTPS для публічного IP з відновленням попередніх налаштувань |
+| [Configure DigitalOcean HTTPS](.github/workflows/configure-https.yml) | вручну з `main` | перевірка Caddy або ввімкнення довіреного HTTPS для публічного IP чи домену з відновленням попередніх налаштувань |
 
 SonarCloud потребує `SONAR_TOKEN`; job пропускається для запусків від `dependabot[bot]`.
 Auto-merge вимагає успішних CI, container, E2E та Sonar (з дозволеним пропуском
@@ -220,6 +220,12 @@ HTTPS можна ввімкнути й без домену: Caddy 2.11+ отри
 запустіть **Configure DigitalOcean HTTPS** спочатку з `mode=inspect`, потім із
 `mode=enable`. Workflow узгоджує HTTPS origin і CORS backend; публічні порти 80/443
 мають бути доступні. При переході на HTTPS потрібен повторний вхід.
+
+Для власного домену (наприклад, `quizyourself.org`) створіть у DNS записи `A` для `@`
+і `www` на IP droplet, потім запустіть той самий workflow з параметром `domain`:
+спочатку `mode=inspect` (перевіряє DNS), потім `mode=enable`. Домен стає єдиним
+origin застосунку, а `www` та IP переадресовуються на нього кодом 308. Деталі:
+[deploy/digitalocean/README.md](deploy/digitalocean/README.md).
 
 Ручний production deploy:
 
