@@ -16,95 +16,69 @@ import type {
 export class AdminApi {
   constructor(private readonly core: ApiCore) {}
 
+  /** Every admin route is authenticated and lives under one prefix. */
+  private call<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+    return this.core.request<T>(`/api/v1/admin${path}`, {
+      method,
+      authenticated: true,
+      ...(body === undefined ? {} : { body })
+    });
+  }
+
   adminStatus(): Promise<AdminStatus> {
-    return this.core.request<AdminStatus>("/api/v1/admin/status", { authenticated: true });
+    return this.call("/status");
   }
 
   adminSubjects(): Promise<Subject[]> {
-    return this.core.request<Subject[]>("/api/v1/admin/subjects", { authenticated: true });
+    return this.call("/subjects");
   }
 
   createSubject(name: string): Promise<Subject> {
-    return this.core.request<Subject>("/api/v1/admin/subjects", {
-      method: "POST",
-      authenticated: true,
-      body: { name }
-    });
+    return this.call("/subjects", "POST", { name });
   }
 
   updateSubject(id: number | string, name: string): Promise<Subject> {
-    return this.core.request<Subject>(`/api/v1/admin/subjects/${Number(id)}`, {
-      method: "PUT",
-      authenticated: true,
-      body: { name }
-    });
+    return this.call(`/subjects/${Number(id)}`, "PUT", { name });
   }
 
   deleteSubject(id: number | string): Promise<void> {
-    return this.core.request<void>(`/api/v1/admin/subjects/${Number(id)}`, {
-      method: "DELETE",
-      authenticated: true
-    });
+    return this.call(`/subjects/${Number(id)}`, "DELETE");
   }
 
   adminLevels(): Promise<Level[]> {
-    return this.core.request<Level[]>("/api/v1/admin/levels", { authenticated: true });
+    return this.call("/levels");
   }
 
   adminQuizzes(): Promise<AdminQuiz[]> {
-    return this.core.request<AdminQuiz[]>("/api/v1/admin/quizzes", { authenticated: true });
+    return this.call("/quizzes");
   }
 
   createQuiz(quiz: QuizRequest): Promise<AdminQuiz> {
-    return this.core.request<AdminQuiz>("/api/v1/admin/quizzes", {
-      method: "POST",
-      authenticated: true,
-      body: quiz
-    });
+    return this.call("/quizzes", "POST", quiz);
   }
 
   updateQuiz(id: number | string, quiz: QuizRequest): Promise<AdminQuiz> {
-    return this.core.request<AdminQuiz>(`/api/v1/admin/quizzes/${Number(id)}`, {
-      method: "PUT",
-      authenticated: true,
-      body: quiz
-    });
+    return this.call(`/quizzes/${Number(id)}`, "PUT", quiz);
   }
 
   deleteQuiz(id: number | string): Promise<void> {
-    return this.core.request<void>(`/api/v1/admin/quizzes/${Number(id)}`, {
-      method: "DELETE",
-      authenticated: true
-    });
+    return this.call(`/quizzes/${Number(id)}`, "DELETE");
   }
 
   adminQuestions(quizId: number | string): Promise<AdminQuestion[]> {
-    return this.core.request<AdminQuestion[]>(`/api/v1/admin/quizzes/${Number(quizId)}/questions`, {
-      authenticated: true
-    });
+    return this.call(`/quizzes/${Number(quizId)}/questions`);
   }
 
   createQuestion(quizId: number | string, question: QuestionRequest): Promise<AdminQuestion> {
-    return this.core.request<AdminQuestion>(`/api/v1/admin/quizzes/${Number(quizId)}/questions`, {
-      method: "POST",
-      authenticated: true,
-      body: question
-    });
+    return this.call(`/quizzes/${Number(quizId)}/questions`, "POST", question);
   }
 
   updateQuestion(id: number | string, question: QuestionRequest): Promise<AdminQuestion> {
-    return this.core.request<AdminQuestion>(`/api/v1/admin/questions/${Number(id)}`, {
-      method: "PUT",
-      authenticated: true,
-      body: question
-    });
+    return this.call(`/questions/${Number(id)}`, "PUT", question);
   }
 
   deleteQuestion(id: number | string): Promise<void> {
-    return this.core.request<void>(`/api/v1/admin/questions/${Number(id)}`, {
-      method: "DELETE",
-      authenticated: true
-    });
+    return this.call(`/questions/${Number(id)}`, "DELETE");
   }
 
   adminUsers({ page, size }: PagingOptions = {}): Promise<Paged<AdminUser>> {
@@ -115,11 +89,7 @@ export class AdminApi {
   }
 
   updateUserStatus(id: number | string, status: string): Promise<AdminUser> {
-    return this.core.request<AdminUser>(`/api/v1/admin/users/${Number(id)}/status`, {
-      method: "PATCH",
-      authenticated: true,
-      body: { status }
-    });
+    return this.call(`/users/${Number(id)}/status`, "PATCH", { status });
   }
 
   adminResults({

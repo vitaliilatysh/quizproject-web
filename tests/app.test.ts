@@ -1,21 +1,21 @@
 import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
 
-import { readApiUrl } from "../src/session.js";
 import App from "../src/App.js";
 import { resetServerClock } from "../src/clock.js";
-import { fakeToken, loginResponse, stubApi, type StubCall, type StubResponse } from "./support/api-stub.js";
+import { loginResponse, seedSession, stubApi, type StubCall, type StubResponse } from "./support/api-stub.js";
 import {
   act,
   click,
   closeBrowser,
+  goTo,
   openBrowser,
   render,
+  type Rendered,
   settle,
   settleUntil,
   submit,
-  type,
-  type Rendered
+  type
 } from "./support/dom.js";
 
 const realFetch = globalThis.fetch;
@@ -28,32 +28,6 @@ afterEach(() => {
 });
 
 const ANSWERS = (attemptId: number): string => `quizproject.answers.${attemptId}`;
-
-function goTo(hash: string): void {
-  act(() => {
-    window.location.hash = hash;
-    window.dispatchEvent(new window.Event("hashchange"));
-  });
-}
-
-function seedSession(
-  username: string,
-  { roles = ["ROLE_USER"], expiresInMs = 900_000 }: { roles?: string[]; expiresInMs?: number } = {}
-): void {
-  sessionStorage.setItem(
-    "quizproject.session",
-    JSON.stringify({
-      apiUrl: readApiUrl(),
-      accessToken: fakeToken(username, { roles }),
-      tokenType: "Bearer",
-      expiresAt: Date.now() + expiresInMs,
-      refreshToken: `refresh-${username}`,
-      refreshExpiresAt: Date.now() + 604_800_000,
-      username,
-      roles
-    })
-  );
-}
 
 async function signIn(
   view: Rendered<Record<string, never>>,

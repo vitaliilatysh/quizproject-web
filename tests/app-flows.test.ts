@@ -12,18 +12,26 @@ import test, { afterEach, beforeEach } from "node:test";
 import { readApiUrl } from "../src/session.js";
 import App from "../src/App.js";
 import { resetServerClock } from "../src/clock.js";
-import { fakeToken, loginResponse, stubApi, type StubbedApi, type StubResponse } from "./support/api-stub.js";
+import {
+  fakeToken,
+  loginResponse,
+  seedSession,
+  stubApi,
+  type StubbedApi,
+  type StubResponse
+} from "./support/api-stub.js";
 import {
   act,
   click,
   closeBrowser,
+  goTo,
   openBrowser,
   render,
+  type Rendered,
   settle,
   settleUntil,
   submit,
-  type,
-  type Rendered
+  type
 } from "./support/dom.js";
 
 const realFetch = globalThis.fetch;
@@ -37,29 +45,6 @@ afterEach(() => {
 });
 
 type AppView = Rendered<Record<string, never>>;
-
-function goTo(hash: string): void {
-  act(() => {
-    window.location.hash = hash;
-    window.dispatchEvent(new window.Event("hashchange"));
-  });
-}
-
-function seedSession(username: string, roles: string[] = ["ROLE_USER"]): void {
-  sessionStorage.setItem(
-    "quizproject.session",
-    JSON.stringify({
-      apiUrl: readApiUrl(),
-      accessToken: fakeToken(username, { roles }),
-      tokenType: "Bearer",
-      expiresAt: Date.now() + 900_000,
-      refreshToken: `refresh-${username}`,
-      refreshExpiresAt: Date.now() + 604_800_000,
-      username,
-      roles
-    })
-  );
-}
 
 // Every screen loads the catalogue on the way past, so every stub needs it.
 const CATALOGUE = {
@@ -412,7 +397,7 @@ const ADMIN_ROUTES = {
 };
 
 test("the administration panel loads its five collections in one pass", async () => {
-  seedSession("olena", ["ROLE_ADMIN"]);
+  seedSession("olena", { roles: ["ROLE_ADMIN"] });
   const { view, stub } = await open("#/admin", ADMIN_ROUTES);
   // The panel is a chunk of its own now, so the first test in a process to open
   // it waits on a real import before any of its markup exists.
@@ -439,7 +424,7 @@ test("an administration page opened by a reader says what is missing, not that i
 });
 
 test("an administrative change reloads the panel and says so", async () => {
-  seedSession("olena", ["ROLE_ADMIN"]);
+  seedSession("olena", { roles: ["ROLE_ADMIN"] });
   const { view, stub } = await open("#/admin", {
     ...ADMIN_ROUTES,
     "POST /api/v1/admin/subjects": { body: { id: 2, name: "Математика" } }
@@ -458,7 +443,7 @@ test("an administrative change reloads the panel and says so", async () => {
 });
 
 test("an administrative change that failed is reported and changes nothing", async () => {
-  seedSession("olena", ["ROLE_ADMIN"]);
+  seedSession("olena", { roles: ["ROLE_ADMIN"] });
   const { view, stub } = await open("#/admin", {
     ...ADMIN_ROUTES,
     "POST /api/v1/admin/subjects": { status: 409, body: { message: "Такий предмет уже є." } }
@@ -473,7 +458,7 @@ test("an administrative change that failed is reported and changes nothing", asy
 });
 
 test("paging the panel asks for the page, not for the whole collection again", async () => {
-  seedSession("olena", ["ROLE_ADMIN"]);
+  seedSession("olena", { roles: ["ROLE_ADMIN"] });
   const { view, stub } = await open("#/admin", {
     ...ADMIN_ROUTES,
     "GET /api/v1/admin/users": {
@@ -693,7 +678,7 @@ test("a failed load is not retried until somebody asks for it", async () => {
     // it would hide the one this test is counting.
     closeBrowser();
     openBrowser({ url: `http://localhost:4173/${hash}` });
-    seedSession("olena", ["ROLE_ADMIN"]);
+    seedSession("olena", { roles: ["ROLE_ADMIN"] });
     const { view, stub } = await open("", {
       ...ADMIN_ROUTES,
       "GET /api/v1/quizzes": failing,

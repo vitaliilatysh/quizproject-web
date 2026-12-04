@@ -5,20 +5,10 @@ import { useAccountData } from "../src/features/account/use-account-data.js";
 import { useAdminData } from "../src/features/admin/use-admin-data.js";
 import { useAdminQuestions } from "../src/features/admin/use-admin-questions.js";
 import type { Session } from "../src/session.js";
-import { act, closeBrowser, openBrowser, render } from "./support/dom.js";
+import { act, closeBrowser, deferred, openBrowser, render } from "./support/dom.js";
 
 beforeEach(() => openBrowser());
 afterEach(() => closeBrowser());
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-}
 
 const session = { username: "olena" } as Session;
 const unauthorized = () => new ApiError("Expired", { status: 401, path: "/x" });

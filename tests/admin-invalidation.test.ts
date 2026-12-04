@@ -16,15 +16,15 @@ import test, { afterEach, beforeEach } from "node:test";
 
 import { readFile } from "node:fs/promises";
 
-import { readApiUrl } from "../src/session.js";
 import App from "../src/App.js";
 import { resetServerClock } from "../src/clock.js";
 import { ADMIN_INVALIDATES } from "../src/features/admin/contracts.js";
-import { fakeToken, stubApi, type StubbedApi } from "./support/api-stub.js";
+import { seedSession, stubApi, type StubbedApi } from "./support/api-stub.js";
 import {
   act,
   click,
   closeBrowser,
+  goTo,
   openBrowser,
   render,
   settle,
@@ -43,13 +43,6 @@ afterEach(() => {
   sessionStorage.clear();
   localStorage.clear();
 });
-
-function goTo(hash: string): void {
-  act(() => {
-    window.location.hash = hash;
-    window.dispatchEvent(new window.Event("hashchange"));
-  });
-}
 
 const quiz = {
   id: 7,
@@ -84,19 +77,7 @@ async function openPanel(): Promise<{
   since: () => string[];
 }> {
   const api = stubApi(ROUTES as Parameters<typeof stubApi>[0]);
-  sessionStorage.setItem(
-    "quizproject.session",
-    JSON.stringify({
-      apiUrl: readApiUrl(),
-      accessToken: fakeToken("root", { roles: ["ROLE_ADMIN"] }),
-      tokenType: "Bearer",
-      expiresAt: Date.now() + 900_000,
-      refreshToken: "refresh-root",
-      refreshExpiresAt: Date.now() + 604_800_000,
-      username: "root",
-      roles: ["ROLE_ADMIN"]
-    })
-  );
+  seedSession("root", { roles: ["ROLE_ADMIN"] });
   const view = render(App);
   await settle();
   goTo("#/admin");
