@@ -211,7 +211,8 @@ Dependabot auto-merge вмикає рідний auto-merge GitHub лише дл�
 (за `update-type` з `dependabot/fetch-metadata`); major-оновлення лишаються відкритими для ручного рев'ю.
 GitHub робить squash, коли пройдуть усі перевірки, які вимагає ruleset гілки `main`.
 Потрібно: увімкнений **Allow auto-merge**, ruleset з обов'язковими перевірками і Dependabot secret
-`DEPENDABOT_AUTOMERGE_TOKEN` (fine-grained PAT з `contents: write` і `pull-requests: write`).
+`DEPENDABOT_AUTOMERGE_TOKEN` (fine-grained PAT з `contents`, `pull-requests` і `workflows` на запис;
+останнє потрібне для оновлень GitHub Actions).
 Мерж від імені цього токена запускає звичайні push-workflows, тож публікація і deployment ідуть як після будь-якого мержа.
 
 ## DigitalOcean і Docker

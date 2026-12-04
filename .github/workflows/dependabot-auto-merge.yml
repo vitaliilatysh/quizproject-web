@@ -16,9 +16,11 @@ permissions: {}
 
 jobs:
   enable:
+    # Numeric ids, not logins: 49699333 is dependabot[bot]. Both the PR author
+    # and whoever triggered this run must be Dependabot itself.
     if: >-
-      github.actor == 'dependabot[bot]'
-      && github.event.pull_request.user.login == 'dependabot[bot]'
+      github.event.pull_request.user.id == 49699333
+      && github.event.sender.id == 49699333
       && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
