@@ -77,3 +77,22 @@ it. After one visit a browser refuses plain HTTP for the domain for a year.
 With HSTS a broken certificate becomes a hard error that readers cannot click
 through. Renewal monitoring matters more than before; to back out, deploy with a
 `max-age=0` header first so returning browsers forget the policy.
+
+## Browser error tracking (Sentry)
+
+Off until a DSN is configured. To turn it on, add one line to
+`/opt/quizproject/production/frontend/.env` on the Droplet and redeploy the
+frontend (any merge to `main`, or **Deploy DigitalOcean** with
+`workflow_dispatch`):
+
+```
+SENTRY_DSN=https://<key>@o<org>.ingest.<region>.sentry.io/<project>
+```
+
+`rollout.sh` checks its shape, appends it to that release's
+`runtime-config.js`, and gives Caddy the ingest host and project id for the
+`/monitoring` tunnel. The browser posts reports to `/monitoring` on the site's
+own origin, so the Content-Security-Policy stays `connect-src 'self'`, and Caddy
+forwards them only to that one project, without cookies or client addresses.
+Remove the line and redeploy to turn it off. The SDK is a separate chunk that
+is fetched only when a DSN is present.
