@@ -30,8 +30,7 @@ jobs:
     # A successful image delivery from the default branch deploys straight to
     # production: the single Droplet has no separate staging stack. The trigger
     # only starts the run; the signature check and the release gate below still
-    # decide whether anything reaches the server. workflow_dispatch deliveries
-    # are the ones Dependabot auto-merge starts with GITHUB_TOKEN.
+    # decide whether anything reaches the server.
     if: >-
       github.event_name == 'workflow_dispatch'
       || (github.event.workflow_run.conclusion == 'success'
