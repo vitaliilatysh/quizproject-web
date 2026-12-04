@@ -15,6 +15,12 @@ to the previous release. Runtime API configuration uses `location.origin`.
 Every successful image delivery from `main` deploys to production automatically
 after those gates pass; a manual dispatch remains for redeploys and rollbacks.
 
+After the rollout the workflow checks `/healthz`, the page and the API through
+`DO_PUBLIC_ORIGIN` (set it to the public HTTPS origin in the `production`
+environment). If production was healthy before the deploy and is not about a
+minute after it, the image that ran before is verified again, shipped as release
+`<run>-<attempt>-rollback`, and the run stays red.
+
 ## Trusted HTTPS without a domain
 
 Caddy 2.11+ supports Let's Encrypt certificates for the Droplet's public IPv4
