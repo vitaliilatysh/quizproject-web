@@ -89,7 +89,7 @@ jobs:
       - name: Package API
         working-directory: backend
         shell: bash
-        run: ./gradlew :api:bootJar --no-daemon
+        run: ./gradlew bootJar --no-daemon
 
       - name: Start API and wait for readiness
         working-directory: backend
@@ -104,7 +104,11 @@ jobs:
           LOGIN_RATE_LIMIT_REQUESTS: '100'
           JWT_TTL: PT15S
         run: |
-          API_JAR="$(find api/build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar' -print -quit)"
+          API_BUILD=build
+          if [[ -f api/build.gradle ]]; then
+            API_BUILD=api/build
+          fi
+          API_JAR="$(find "$API_BUILD/libs" -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar' -print -quit)"
           test -n "$API_JAR"
           export JWT_SECRET="$(openssl rand -base64 32 | tr -d '\n')"
           nohup java -jar "$API_JAR" > api-e2e.log 2>&1 &
