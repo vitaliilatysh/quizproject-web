@@ -255,6 +255,10 @@ Delivery публікує `ghcr.io/vitaliilatysh/quizproject-web:main` і `sha-<
 і CI для image revision та deployment checkout. При невдалому rollout скрипт
 намагається відновити попередній release і перевіряє результат відновлення.
 Для першого deployment попереднього release немає.
+Після rollout workflow перевіряє `/healthz`, сторінку й API через `DO_PUBLIC_ORIGIN`.
+Якщо до deploy продакшн був здоровий, а після нього ні, попередній образ автоматично
+повертається (з повторною перевіркою підпису), а запуск лишається червоним.
+Без variable `DO_PUBLIC_ORIGIN` у environment `production` ця перевірка пропускається.
 
 Повні інструкції: [frontend deployment](deploy/digitalocean/README.md) і
 [спільне налаштування сервера](https://github.com/vitaliilatysh/quizproject/blob/master/docs/digitalocean-deployment.md).
