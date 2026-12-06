@@ -135,11 +135,11 @@ SHA backend записаний у `contract/source.json`. DTO вручну не 
 
 ~~~bash
 cd ../quizproject
-./gradlew :api:test --tests '*OpenApiExportTest' --no-daemon
+./gradlew test --tests '*OpenApiExportTest' --no-daemon
 BACKEND_SHA=$(git rev-parse HEAD)
 cd ../quizproject-web
 npm run api:setup
-npm run api:generate -- --schema ../quizproject/api/build/openapi/openapi.json --source "$BACKEND_SHA"
+npm run api:generate -- --schema ../quizproject/build/openapi/openapi.json --source "$BACKEND_SHA"
 npm run api:check
 npm run typecheck
 ~~~

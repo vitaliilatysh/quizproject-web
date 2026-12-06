@@ -147,11 +147,7 @@ jobs:
       - name: Compare backend contract and generated frontend types
         run: |
           npm run api:setup
-          SCHEMA=backend-contract/build/openapi/openapi.json
-          if [[ -f backend-contract/api/build.gradle ]]; then
-            SCHEMA=backend-contract/api/build/openapi/openapi.json
-          fi
-          npm run api:check -- --schema "$SCHEMA"
+          npm run api:check -- --schema backend-contract/build/openapi/openapi.json
 
   retire-legacy-deploy:
     name: Retire legacy deployment workflow
