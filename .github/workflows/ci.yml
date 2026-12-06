@@ -135,7 +135,7 @@ jobs:
 
       - name: Export the real Spring OpenAPI contract
         working-directory: backend-contract
-        run: ./gradlew :api:test --tests '*OpenApiExportTest' --no-daemon
+        run: ./gradlew test --tests '*OpenApiExportTest' --no-daemon
 
       - name: Set up Node.js 24
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -147,7 +147,11 @@ jobs:
       - name: Compare backend contract and generated frontend types
         run: |
           npm run api:setup
-          npm run api:check -- --schema backend-contract/api/build/openapi/openapi.json
+          SCHEMA=backend-contract/build/openapi/openapi.json
+          if [[ -f backend-contract/api/build.gradle ]]; then
+            SCHEMA=backend-contract/api/build/openapi/openapi.json
+          fi
+          npm run api:check -- --schema "$SCHEMA"
 
   retire-legacy-deploy:
     name: Retire legacy deployment workflow
