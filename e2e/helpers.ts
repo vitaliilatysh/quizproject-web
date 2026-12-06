@@ -1,11 +1,17 @@
+import { randomBytes } from "node:crypto";
 import { expect, type Locator, type Page, type Response, type TestInfo } from "@playwright/test";
 
 export const BASELINE_QUIZ_NAME = process.env["E2E_QUIZ_NAME"] ?? "";
 export const BASELINE_QUIZ_ID = Number(process.env["E2E_QUIZ_ID"]);
 
+export function uniqueSuffix(testInfo: TestInfo): string {
+  return `${testInfo.retry}${randomBytes(5).toString("hex")}`;
+}
+
 export function uniqueUsername(testInfo: TestInfo, prefix: string): string {
-  const run = Date.now().toString(36).slice(-6);
-  return `${prefix}${run}${testInfo.retry}`.slice(0, 15);
+  // Keep the random suffix and retry intact within the API's 15-character limit.
+  const suffix = uniqueSuffix(testInfo);
+  return `${prefix.slice(0, 15 - suffix.length)}${suffix}`;
 }
 
 export async function submitAndExpectApiResponse(
