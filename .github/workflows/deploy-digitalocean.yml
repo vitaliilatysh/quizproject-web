@@ -194,7 +194,7 @@ jobs:
         env:
           DO_SSH_KEY: ${{ secrets.DO_SSH_KEY }}
           DO_KNOWN_HOSTS: ${{ secrets.DO_KNOWN_HOSTS }}
-          PUBLIC_ORIGIN: ${{ vars.DO_PUBLIC_ORIGIN }}
+          PUBLIC_ORIGIN: ${{ vars.DO_PUBLIC_ORIGIN || (env.DEPLOY_ENV == 'production' && 'https://quizyourself.org' || '') }}
         shell: bash
         run: |
           if [[ "${PUBLIC_ORIGIN}" != https://* ]]; then
@@ -225,7 +225,7 @@ jobs:
       - name: Check production through the public origin
         if: env.SUPERSEDED_BY == '' && env.BASELINE == 'healthy'
         env:
-          PUBLIC_ORIGIN: ${{ vars.DO_PUBLIC_ORIGIN }}
+          PUBLIC_ORIGIN: ${{ vars.DO_PUBLIC_ORIGIN || (env.DEPLOY_ENV == 'production' && 'https://quizyourself.org' || '') }}
         shell: bash
         run: |
           ROLLOUT_HEALTH=unhealthy
@@ -240,7 +240,7 @@ jobs:
         env:
           DO_SSH_KEY: ${{ secrets.DO_SSH_KEY }}
           DO_KNOWN_HOSTS: ${{ secrets.DO_KNOWN_HOSTS }}
-          PUBLIC_ORIGIN: ${{ vars.DO_PUBLIC_ORIGIN }}
+          PUBLIC_ORIGIN: ${{ vars.DO_PUBLIC_ORIGIN || (env.DEPLOY_ENV == 'production' && 'https://quizyourself.org' || '') }}
         shell: bash
         run: |
           if [[ -z "${PREVIOUS_REF}" || "${PREVIOUS_REF}" == "${DIGEST_REF}" ]]; then
