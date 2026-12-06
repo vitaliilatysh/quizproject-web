@@ -1,5 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { BASELINE_QUIZ_ID, BASELINE_QUIZ_NAME, login, register, uniqueUsername } from "./helpers.js";
+import {
+  BASELINE_QUIZ_ID,
+  BASELINE_QUIZ_NAME,
+  login,
+  register,
+  uniqueSuffix,
+  uniqueUsername
+} from "./helpers.js";
 
 const ADMIN_USERNAME = process.env["E2E_ADMIN_USERNAME"] ?? "";
 const ADMIN_PASSWORD = process.env["E2E_ADMIN_PASSWORD"] ?? "";
@@ -95,7 +102,7 @@ test("administrator can create, update and delete catalog content", async ({ pag
   await page.getByRole("link", { name: "Адміністрування" }).click();
   await expect(page.getByRole("heading", { name: "Адміністрування" })).toBeVisible();
 
-  const suffix = `${Date.now().toString(36).slice(-5)}${testInfo.retry}`;
+  const suffix = uniqueSuffix(testInfo);
   const subjectName = `E2E ${suffix}`;
   const renamedSubject = `E2E updated ${suffix}`;
   const quizName = `E2E quiz ${suffix}`;
@@ -119,7 +126,7 @@ test("administrator can create, update and delete catalog content", async ({ pag
   const quizzes = page.locator("section.admin-card").filter({
     has: page.getByRole("heading", { name: "Тести", exact: true })
   });
-  await expect(quizzes.getByRole("combobox").first()).not.toHaveValue("");
+  await quizzes.getByRole("combobox").first().selectOption({ label: renamedSubject });
   await quizzes.getByLabel("Назва", { exact: true }).fill(quizName);
   await quizzes.getByLabel("Хвилин", { exact: true }).fill("7");
   await quizzes.getByRole("button", { name: "Створити тест" }).click();
