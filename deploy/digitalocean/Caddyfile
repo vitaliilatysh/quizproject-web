@@ -20,6 +20,26 @@
 	# JSON access log to stderr (Authorization and cookies are redacted by
 	# Caddy). It is shipped off the Droplet with the other container logs.
 	log
+	# Browser error reports (src/monitoring). Same origin, so the CSP keeps
+	# connect-src 'self' and blockers of *.sentry.io do not drop them. Forwarded
+	# only to the project rollout.sh derived from SENTRY_DSN, so this is not a
+	# relay to arbitrary Sentry projects; cookies and client addresses stay here.
+	@monitoring {
+		method POST
+		path /monitoring
+	}
+	handle @monitoring {
+		request_body {
+			max_size 1MB
+		}
+		rewrite * /api/{$SENTRY_PROJECT_ID:0}/envelope/
+		reverse_proxy https://{$SENTRY_INGEST_HOST:sentry.invalid} {
+			header_up Host {upstream_hostport}
+			header_up -Cookie
+			header_up -Authorization
+			header_up -X-Forwarded-For
+		}
+	}
 	@api path /api /api/*
 	handle @api {
 		reverse_proxy quiz-api:8081

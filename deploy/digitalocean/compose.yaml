@@ -38,6 +38,10 @@ services:
       TLS_SERVER_NAME: ${TLS_SERVER_NAME:-localhost}
       REDIRECT_ADDRESSES: ${REDIRECT_ADDRESSES:-http://redirect.invalid}
       CANONICAL_ORIGIN: ${CANONICAL_ORIGIN:-http://redirect.invalid}
+      # Written by rollout.sh from SENTRY_DSN; the defaults leave /monitoring
+      # pointing nowhere, which is never reached because no DSN reaches the page.
+      SENTRY_INGEST_HOST: ${SENTRY_INGEST_HOST:-sentry.invalid}
+      SENTRY_PROJECT_ID: ${SENTRY_PROJECT_ID:-0}
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
