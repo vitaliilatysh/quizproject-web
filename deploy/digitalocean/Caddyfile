@@ -17,6 +17,9 @@
 
 {$SITE_ADDRESS} {
 	import hsts
+	# JSON access log to stderr (Authorization and cookies are redacted by
+	# Caddy). It is shipped off the Droplet with the other container logs.
+	log
 	# Browser error reports (src/monitoring). Same origin, so the CSP keeps
 	# connect-src 'self' and blockers of *.sentry.io do not drop them. Forwarded
 	# only to the project rollout.sh derived from SENTRY_DSN, so this is not a
