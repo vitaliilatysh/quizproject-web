@@ -102,6 +102,38 @@ jobs:
       - name: Build
         run: npm run build
 
+  # The backend gates what it ships with Trivy over the container image. That
+  # cannot work here: the production image is nginx serving a built bundle, so
+  # a scanner finds no npm packages in it. Scan the lockfile instead. Trivy
+  # leaves npm devDependencies out by default, so this gates exactly what reaches
+  # the reader's browser — react, react-dom, @sentry/browser and their runtime
+  # dependencies — and not the build and test tooling. Same policy as the
+  # backend: CRITICAL and HIGH, and only with a published fix, so red always
+  # means there is a bump to take.
+  #
+  # Unlike test-and-build this also runs on the schedule. A lockfile that has
+  # not changed in months still becomes vulnerable the day an advisory is
+  # published, and a gate that only looks at pull requests would not see it
+  # until the next unrelated change happened to touch the repository.
+  shipped-dependencies:
+    name: Shipped dependency vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Reject fixed critical and high vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: package-lock.json
+          scanners: vuln
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+
   backend-contract:
     name: OpenAPI compatibility with backend master
     runs-on: ubuntu-latest

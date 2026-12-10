@@ -198,7 +198,7 @@ Playwright сам запускає локальний Vite; поза CI може
 
 | Workflow | Запуск | Дія |
 | --- | --- | --- |
-| [CI](.github/workflows/ci.yml) | PR, push у `main`, вручну; щодня 06:31 UTC | повна перевірка frontend та контракту; щоденний запуск перевіряє лише контракт з backend `master` |
+| [CI](.github/workflows/ci.yml) | PR, push у `main`, вручну; щодня 06:31 UTC | повна перевірка frontend, контракту й вразливостей production-залежностей; щоденний запуск перевіряє контракт з backend `master` і вразливості |
 | [SonarQube analysis](.github/workflows/sonarqube.yml) | PR, push у `main`, вручну | LCOV, SonarCloud і блокувальний quality gate |
 | [Full-stack E2E](.github/workflows/e2e.yml) | PR, push у `main`, вручну | Playwright проти backend із джерел, MySQL і Redis |
 | [E2E against published API image](.github/workflows/e2e-published-image.yml) | щодня 03:00 UTC, вручну | той самий набір проти опублікованого backend image з перевіркою cosign |
@@ -207,6 +207,20 @@ Playwright сам запускає локальний Vite; поза CI може
 | [Deploy to DigitalOcean](.github/workflows/deploy-digitalocean.yml) | автоматично після delivery з `main`; вручну для rollback | release gates, перевірка підпису та rollout за digest |
 | [Publish release](.github/workflows/release.yml) | вручну з `main` (`version`, необов'язкові `sha`, `title`, `notes`) | GitHub-реліз із тегом на коміті `main`, лише якщо його release checks успішні й тег ще не існує |
 | [Configure DigitalOcean HTTPS](.github/workflows/configure-https.yml) | вручну з `main` | перевірка Caddy або ввімкнення довіреного HTTPS для публічного IP чи домену з відновленням попередніх налаштувань |
+
+Job **Shipped dependency vulnerabilities** у CI — відповідник Trivy-гейту backend. Сканувати
+образ тут марно: production-образ — це nginx зі зібраним бандлом, і сканер не бачить у ньому
+npm-пакетів. Тому Trivy читає `package-lock.json`. devDependencies він за замовчуванням
+пропускає, тож гейт стосується саме того, що потрапляє в браузер читача: `react`, `react-dom`,
+`@sentry/browser` і їхніх рантайм-залежностей. Політика та сама, що в backend: CRITICAL і HIGH,
+лише з опублікованим виправленням. На відміну від решти CI, цей job працює й за розкладом:
+лок-файл, що не змінювався місяцями, стає вразливим у день публікації advisory. Блокувати мерж він
+буде, лише якщо додати його до обов'язкових перевірок ruleset гілки `main`.
+
+Вразливості в devDependencies гейт не зупиняє — їх мають ловити **Dependabot alerts** разом із
+**Dependabot security updates** (Settings → Code security). Version updates, налаштовані в
+`dependabot.yml`, оновлюють лише прямі залежності, тож транзитивна вразливість без alerts
+лишається непоміченою.
 
 SonarCloud потребує `SONAR_TOKEN`; job пропускається для запусків від `dependabot[bot]`.
 Dependabot auto-merge вмикає рідний auto-merge GitHub лише для patch- і minor-оновлень
