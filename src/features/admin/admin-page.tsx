@@ -1,5 +1,7 @@
 import { useEffect, useState, type SubmitEvent, type ReactNode } from "react";
-import type { QuizApi } from "../../api.js";
+import { Field } from "../../components/form-controls.js";
+import { LoadingPage } from "../../components/loading-page.js";
+import type { AdminApi } from "../../api.js";
 import { Pager } from "../../components/pager.js";
 import type {
   AdminQuestion,
@@ -70,7 +72,7 @@ export interface AdminPageProps {
   loading: boolean;
   error: string;
   busy: string;
-  api: QuizApi;
+  api: AdminApi;
   resultRange: ResultRange;
   onResultRangeChange: (patch: Partial<ResultRange>) => void;
   onUsersPageChange: (page: number) => void;
@@ -131,13 +133,7 @@ export function AdminPage({
   }, [loadQuestions, selectedQuizId]);
 
   if (loading && !data) {
-    return (
-      <section className="section-pad content-page">
-        <p className="eyebrow">Адміністрування</p>
-        <h1>Готуємо панель…</h1>
-        <div className="result-skeleton" />
-      </section>
-    );
+    return <LoadingPage eyebrow="Адміністрування" title="Готуємо панель…" />;
   }
   if (error || !data) {
     return (
@@ -278,16 +274,9 @@ export function AdminPage({
   return (
     <>
       <section className="page-hero section-pad admin-hero">
-        <p className="eyebrow">P9 · React administration</p>
-        <h1>
-          Керуйте платформою
-          <br />
-          <em>без legacy UI.</em>
-        </h1>
-        <p>
-          Предмети, тести, запитання, користувачі та результати тепер працюють через захищений Spring Boot
-          REST API.
-        </p>
+        <p className="eyebrow">Керування платформою</p>
+        <h1>Адміністрування</h1>
+        <p>Предмети, тести, запитання та облікові записи в одному місці.</p>
       </section>
       <section className="section-pad admin-dashboard">
         <div className="admin-stats">
@@ -311,16 +300,15 @@ export function AdminPage({
 
         <AdminSection eyebrow="Каталог" title="Предмети">
           <form className="admin-inline-form" onSubmit={createSubject}>
-            <label>
-              <span className="sr-only">Назва нового предмета</span>
-              <input
-                required
-                maxLength={25}
-                value={subjectName}
-                onChange={event => setSubjectName(event.target.value)}
-                placeholder="Новий предмет"
-              />
-            </label>
+            <Field
+              label="Назва нового предмета"
+              labelClassName="sr-only"
+              required
+              maxLength={25}
+              value={subjectName}
+              onChange={event => setSubjectName(event.target.value)}
+              placeholder="Новий предмет"
+            />
             <button className="button button--dark" type="submit" disabled={working}>
               Додати
             </button>
@@ -357,15 +345,13 @@ export function AdminPage({
 
         <AdminSection eyebrow="Контент" title="Тести">
           <form className="admin-grid-form" onSubmit={submitQuiz}>
-            <label>
-              <span>Назва</span>
-              <input
-                required
-                maxLength={50}
-                value={quizDraft.name}
-                onChange={event => setQuizDraft({ ...quizDraft, name: event.target.value })}
-              />
-            </label>
+            <Field
+              label="Назва"
+              required
+              maxLength={50}
+              value={quizDraft.name}
+              onChange={event => setQuizDraft({ ...quizDraft, name: event.target.value })}
+            />
             <label>
               <span>Предмет</span>
               <select
@@ -394,17 +380,15 @@ export function AdminPage({
                 ))}
               </select>
             </label>
-            <label>
-              <span>Хвилин</span>
-              <input
-                required
-                min="1"
-                max="1440"
-                type="number"
-                value={quizDraft.timeToPassMinutes}
-                onChange={event => setQuizDraft({ ...quizDraft, timeToPassMinutes: event.target.value })}
-              />
-            </label>
+            <Field
+              label="Хвилин"
+              required
+              min="1"
+              max="1440"
+              type="number"
+              value={quizDraft.timeToPassMinutes}
+              onChange={event => setQuizDraft({ ...quizDraft, timeToPassMinutes: event.target.value })}
+            />
             <div className="button-row">
               <button className="button button--dark" type="submit" disabled={working}>
                 {quizDraft.id ? "Зберегти" : "Створити тест"}

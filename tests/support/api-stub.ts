@@ -4,6 +4,8 @@
 // the handler, because several of these tests are about what the app asked for
 // rather than what it did with the answer.
 
+import { readApiUrl } from "../../src/session.js";
+
 /** One recorded request, as the assertions read it back. */
 export interface StubCall {
   key: string;
@@ -106,4 +108,24 @@ export function loginResponse(username: string, options?: FakeTokenOptions): Stu
       refreshExpiresIn: 604_800
     }
   };
+}
+
+/** Store a signed-in session for the API the app is pointed at, as sign-in would. */
+export function seedSession(
+  username: string,
+  { roles = ["ROLE_USER"], expiresInMs = 900_000 }: { roles?: string[]; expiresInMs?: number } = {}
+): void {
+  sessionStorage.setItem(
+    "quizproject.session",
+    JSON.stringify({
+      apiUrl: readApiUrl(),
+      accessToken: fakeToken(username, { roles }),
+      tokenType: "Bearer",
+      expiresAt: Date.now() + expiresInMs,
+      refreshToken: `refresh-${username}`,
+      refreshExpiresAt: Date.now() + 604_800_000,
+      username,
+      roles
+    })
+  );
 }

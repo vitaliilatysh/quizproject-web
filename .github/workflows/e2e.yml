@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -55,19 +56,19 @@ jobs:
           path: backend
 
       - name: Set up Java 25
-        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '25'
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-provider: basic
           validate-wrappers: true
 
       - name: Set up Node.js 24
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
           cache: npm
@@ -88,7 +89,7 @@ jobs:
       - name: Package API
         working-directory: backend
         shell: bash
-        run: ./gradlew :api:bootJar --no-daemon
+        run: ./gradlew bootJar --no-daemon
 
       - name: Start API and wait for readiness
         working-directory: backend
@@ -103,7 +104,7 @@ jobs:
           LOGIN_RATE_LIMIT_REQUESTS: '100'
           JWT_TTL: PT15S
         run: |
-          API_JAR="$(find api/build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar' -print -quit)"
+          API_JAR="$(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar' -print -quit)"
           test -n "$API_JAR"
           export JWT_SECRET="$(openssl rand -base64 32 | tr -d '\n')"
           nohup java -jar "$API_JAR" > api-e2e.log 2>&1 &
@@ -153,7 +154,7 @@ jobs:
       # by then the evidence had expired.
       - name: Upload Playwright report
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report
           path: frontend/playwright-report
@@ -162,7 +163,7 @@ jobs:
 
       - name: Upload API log
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-e2e-log
           path: backend/api-e2e.log

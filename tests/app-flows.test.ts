@@ -9,20 +9,29 @@
 import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
 
+import { readApiUrl } from "../src/session.js";
 import App from "../src/App.js";
 import { resetServerClock } from "../src/clock.js";
-import { fakeToken, loginResponse, stubApi, type StubbedApi } from "./support/api-stub.js";
+import {
+  fakeToken,
+  loginResponse,
+  seedSession,
+  stubApi,
+  type StubbedApi,
+  type StubResponse
+} from "./support/api-stub.js";
 import {
   act,
   click,
   closeBrowser,
+  goTo,
   openBrowser,
   render,
+  type Rendered,
   settle,
   settleUntil,
   submit,
-  type,
-  type Rendered
+  type
 } from "./support/dom.js";
 
 const realFetch = globalThis.fetch;
@@ -36,28 +45,6 @@ afterEach(() => {
 });
 
 type AppView = Rendered<Record<string, never>>;
-
-function goTo(hash: string): void {
-  act(() => {
-    window.location.hash = hash;
-    window.dispatchEvent(new window.Event("hashchange"));
-  });
-}
-
-function seedSession(username: string, roles: string[] = ["ROLE_USER"]): void {
-  sessionStorage.setItem(
-    "quizproject.session",
-    JSON.stringify({
-      accessToken: fakeToken(username, { roles }),
-      tokenType: "Bearer",
-      expiresAt: Date.now() + 900_000,
-      refreshToken: `refresh-${username}`,
-      refreshExpiresAt: Date.now() + 604_800_000,
-      username,
-      roles
-    })
-  );
-}
 
 // Every screen loads the catalogue on the way past, so every stub needs it.
 const CATALOGUE = {
@@ -89,6 +76,33 @@ const fill = (view: AppView, values: Record<string, string>): void => {
 };
 
 const alertText = (view: AppView): string => view.query("[role=alert]")?.textContent ?? "";
+
+test("an empty quiz cannot start or redirect to login for either a guest or a signed-in reader", async () => {
+  for (const signedIn of [false, true]) {
+    if (signedIn) seedSession("olena");
+    const { view, stub } = await open("#/quizzes", {
+      "GET /api/v1/quizzes": {
+        body: [
+          {
+            id: 7,
+            name: "Квіз у підготовці",
+            subject: "Java",
+            complexity: "low",
+            totalQuestions: 0,
+            timeToPassMinutes: 10
+          }
+        ]
+      }
+    });
+    const start = view.find<HTMLButtonElement>(".quiz-card button");
+    assert.equal(start.disabled, true);
+    click(start);
+    await settle();
+    assert.equal(window.location.hash, "#/quizzes");
+    assert.equal(stub.countOf("POST /api/v1/quizzes/7/attempts"), 0);
+    view.unmount();
+  }
+});
 
 test("a registration is checked in the browser before it costs a request", async () => {
   const { view, stub } = await open("#/signup");
@@ -383,16 +397,16 @@ const ADMIN_ROUTES = {
 };
 
 test("the administration panel loads its five collections in one pass", async () => {
-  seedSession("olena", ["ROLE_ADMIN"]);
+  seedSession("olena", { roles: ["ROLE_ADMIN"] });
   const { view, stub } = await open("#/admin", ADMIN_ROUTES);
   // The panel is a chunk of its own now, so the first test in a process to open
   // it waits on a real import before any of its markup exists.
-  await settleUntil(() => /Керуйте платформою/.test(view.text()));
+  await settleUntil(() => Boolean(view.query(".admin-dashboard")));
 
   for (const key of Object.keys(ADMIN_ROUTES)) {
     assert.equal(stub.countOf(key), 1, `${key} was requested ${stub.countOf(key)} times`);
   }
-  assert.match(view.text(), /Керуйте платформою/);
+  assert.equal(view.find(".admin-hero h1").textContent, "Адміністрування");
 
   // Both paginated collections ask for the same page size the API defaults to,
   // so the first page is the same whether or not the client asked for one.
@@ -410,7 +424,7 @@ test("an administration page opened by a reader says what is missing, not that i
 });
 
 test("an administrative change reloads the panel and says so", async () => {
-  seedSession("olena", ["ROLE_ADMIN"]);
+  seedSession("olena", { roles: ["ROLE_ADMIN"] });
   const { view, stub } = await open("#/admin", {
     ...ADMIN_ROUTES,
     "POST /api/v1/admin/subjects": { body: { id: 2, name: "Математика" } }
@@ -429,7 +443,7 @@ test("an administrative change reloads the panel and says so", async () => {
 });
 
 test("an administrative change that failed is reported and changes nothing", async () => {
-  seedSession("olena", ["ROLE_ADMIN"]);
+  seedSession("olena", { roles: ["ROLE_ADMIN"] });
   const { view, stub } = await open("#/admin", {
     ...ADMIN_ROUTES,
     "POST /api/v1/admin/subjects": { status: 409, body: { message: "Такий предмет уже є." } }
@@ -444,7 +458,7 @@ test("an administrative change that failed is reported and changes nothing", asy
 });
 
 test("paging the panel asks for the page, not for the whole collection again", async () => {
-  seedSession("olena", ["ROLE_ADMIN"]);
+  seedSession("olena", { roles: ["ROLE_ADMIN"] });
   const { view, stub } = await open("#/admin", {
     ...ADMIN_ROUTES,
     "GET /api/v1/admin/users": {
@@ -655,10 +669,7 @@ test("a failed load is not retried until somebody asks for it", async () => {
     ["#/results", "GET /api/v1/results/me", true],
     ["#/quizzes", "GET /api/v1/quizzes", true],
     ["#/admin", "GET /api/v1/admin/subjects", true],
-    // The attempt page offers a way back to the catalogue rather than a retry:
-    // an attempt that cannot be loaded is usually one that is not the reader's
-    // or no longer exists.
-    ["#/attempt/4", "GET /api/v1/attempts/4", false]
+    ["#/attempt/4", "GET /api/v1/attempts/4", true]
   ];
 
   for (const [hash, key, retriable] of cases) {
@@ -667,7 +678,7 @@ test("a failed load is not retried until somebody asks for it", async () => {
     // it would hide the one this test is counting.
     closeBrowser();
     openBrowser({ url: `http://localhost:4173/${hash}` });
-    seedSession("olena", ["ROLE_ADMIN"]);
+    seedSession("olena", { roles: ["ROLE_ADMIN"] });
     const { view, stub } = await open("", {
       ...ADMIN_ROUTES,
       "GET /api/v1/quizzes": failing,
@@ -709,6 +720,38 @@ const ATTEMPT_BODY = (attemptId: number) => () => ({
     expiresAt: new Date(Date.now() + 1_800_000).toISOString(),
     questions: [{ id: 11, text: "Що таке JVM?", answers: [{ id: 101, text: "Віртуальна машина" }] }]
   }
+});
+
+test("retrying a failed attempt load restores its draft without starting a new attempt", async () => {
+  seedSession("olena");
+  sessionStorage.setItem("quizproject.answers.4", "[101]");
+  let loads = 0;
+  let resolveRetry!: (response: StubResponse) => void;
+  const pending = new Promise<StubResponse>(resolve => {
+    resolveRetry = resolve;
+  });
+  const { view, stub } = await open("#/attempt/4", {
+    "GET /api/v1/attempts/4": () => {
+      loads += 1;
+      if (loads === 1) throw new TypeError("Failed to fetch");
+      return pending;
+    }
+  });
+  assert.match(view.text(), /Спроба недоступна/);
+  assert.equal(sessionStorage.getItem("quizproject.answers.4"), "[101]");
+  const retry = view.find(".empty-state button");
+  click(retry);
+  click(retry);
+  await settle();
+  assert.match(view.text(), /Готуємо запитання/);
+  assert.equal(stub.countOf("GET /api/v1/attempts/4"), 2);
+  assert.equal(sessionStorage.getItem("quizproject.answers.4"), "[101]");
+  resolveRetry(ATTEMPT_BODY(4)());
+  await settle();
+  assert.equal(window.location.hash, "#/attempt/4");
+  assert.equal(view.find<HTMLInputElement>("input[type=checkbox]").checked, true);
+  assert.equal(sessionStorage.getItem("quizproject.answers.4"), "[101]");
+  assert.equal(stub.countOf("POST /api/v1/quizzes/7/attempts"), 0);
 });
 
 test("a guarded page visited by a stranger remembers where they were going", async () => {
@@ -830,6 +873,72 @@ test("a submission the API refuses leaves the answers where they are", async () 
   assert.equal(sessionStorage.getItem("quizproject.answers.4"), JSON.stringify([101]));
 });
 
+test("a deadline that passes between timer ticks blocks both edits and a new submission", async context => {
+  let now = Date.now();
+  context.mock.method(Date, "now", () => now);
+  seedSession("olena");
+  const body = { ...ATTEMPT_BODY(4)().body, expiresAt: new Date(now + 60_000).toISOString() };
+  const { view, stub } = await open("#/attempt/4", { "GET /api/v1/attempts/4": { body } });
+  click(view.find("input[type=checkbox]"));
+  assert.equal(sessionStorage.getItem("quizproject.answers.4"), "[101]");
+  now += 61_000;
+  click(view.find("input[type=checkbox]"));
+  window.confirm = () => true;
+  await submit(view.find("form"));
+  assert.equal(stub.countOf("POST /api/v1/attempts/4/complete"), 0);
+  assert.equal(sessionStorage.getItem("quizproject.answers.4"), "[101]");
+  act(() => window.dispatchEvent(new window.Event("focus")));
+  assert.match(view.find("output").textContent, /Час вичерпано/);
+});
+
+test("a confirmation that outlasts the deadline cannot send a late submission", async context => {
+  let now = Date.now();
+  context.mock.method(Date, "now", () => now);
+  seedSession("olena");
+  const body = { ...ATTEMPT_BODY(4)().body, expiresAt: new Date(now + 60_000).toISOString() };
+  const { view, stub } = await open("#/attempt/4", { "GET /api/v1/attempts/4": { body } });
+  click(view.find("input[type=checkbox]"));
+  window.confirm = () => {
+    now += 61_000;
+    return true;
+  };
+  await submit(view.find("form"));
+  assert.equal(stub.countOf("POST /api/v1/attempts/4/complete"), 0);
+  assert.equal(sessionStorage.getItem("quizproject.answers.4"), "[101]");
+});
+
+test("pending completion freezes answers and accepts a successful result after the deadline", async context => {
+  let now = Date.now();
+  context.mock.method(Date, "now", () => now);
+  seedSession("olena");
+  const body = { ...ATTEMPT_BODY(4)().body, expiresAt: new Date(now + 60_000).toISOString() };
+  let finish!: (response: StubResponse) => void;
+  const pending = new Promise<StubResponse>(resolve => {
+    finish = resolve;
+  });
+  const { view, stub } = await open("#/attempt/4", {
+    "GET /api/v1/attempts/4": { body },
+    "POST /api/v1/attempts/4/complete": () => pending
+  });
+  click(view.find("input[type=checkbox]"));
+  window.confirm = () => true;
+  click(view.find(".attempt-submit button"));
+  await settle();
+  assert.equal(view.find<HTMLFieldSetElement>("fieldset").disabled, true);
+  click(view.find("input[type=checkbox]"));
+  now += 61_000;
+  act(() => document.dispatchEvent(new window.Event("visibilitychange")));
+  assert.equal(view.query("output"), null);
+  assert.match(view.text(), /Надсилаємо відповіді/);
+  assert.deepEqual(stub.lastOf("POST /api/v1/attempts/4/complete")?.body, { answerIds: [101] });
+  assert.equal(sessionStorage.getItem("quizproject.answers.4"), "[101]");
+  finish({ body: { attemptId: 4, quizId: 7, score: 100, completedAt: new Date(now).toISOString() } });
+  await settle();
+  assert.match(view.text(), /Ваш результат/);
+  assert.equal(view.find(".completion__score strong").textContent, "100");
+  assert.equal(stub.countOf("POST /api/v1/attempts/4/complete"), 1);
+});
+
 test("an address with nothing behind it is reported as no connection", async () => {
   let calls = 0;
   const { view } = await open("#/settings", {
@@ -859,6 +968,7 @@ test("a token the API refuses to renew ends the session", async () => {
   sessionStorage.setItem(
     "quizproject.session",
     JSON.stringify({
+      apiUrl: readApiUrl(),
       accessToken: fakeToken("olena"),
       tokenType: "Bearer",
       expiresAt: Date.now() + 4_000,
@@ -886,6 +996,7 @@ test("a refresh that could not be made keeps the session and tries again later",
   sessionStorage.setItem(
     "quizproject.session",
     JSON.stringify({
+      apiUrl: readApiUrl(),
       accessToken: fakeToken("olena"),
       tokenType: "Bearer",
       expiresAt: Date.now() + 4_000,
@@ -920,6 +1031,7 @@ test("a short-lived token is renewed on its own schedule, not continuously", asy
   sessionStorage.setItem(
     "quizproject.session",
     JSON.stringify({
+      apiUrl: readApiUrl(),
       accessToken: fakeToken("olena", { ttlSeconds: 4 }),
       tokenType: "Bearer",
       expiresAt: Date.now() + 4_000,
@@ -1053,10 +1165,8 @@ test("a password change refused as unauthorised ends the session rather than bla
   assert.equal(sessionStorage.getItem("quizproject.returnTo"), "#/profile");
 });
 
-// The other half of the guard above, and the half that makes it safe: an
-// attempt page has no retry button — it offers the way back to the catalogue —
-// so without this a transient 503 would hold a timed attempt shut until the
-// whole app was reloaded, while its clock ran.
+// Leaving and returning to a failed attempt also permits one fresh load,
+// without an automatic retry loop while the error stays on screen.
 test("coming back to an attempt that failed asks for it again", async () => {
   seedSession("olena");
   let failing = true;

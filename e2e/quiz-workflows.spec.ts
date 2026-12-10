@@ -1,5 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { login, register, uniqueUsername } from "./helpers.js";
+import {
+  BASELINE_QUIZ_ID,
+  BASELINE_QUIZ_NAME,
+  login,
+  register,
+  uniqueSuffix,
+  uniqueUsername
+} from "./helpers.js";
 
 const ADMIN_USERNAME = process.env["E2E_ADMIN_USERNAME"] ?? "";
 const ADMIN_PASSWORD = process.env["E2E_ADMIN_PASSWORD"] ?? "";
@@ -29,10 +36,10 @@ test("student completes a quiz and sees the persisted result", async ({ page }, 
   const username = uniqueUsername(testInfo, "quiz");
   await register(page, username, "QuizPass123!");
 
-  const testCard = page.locator(".quiz-card").filter({ hasText: "Test1" });
+  const testCard = page.locator(".quiz-card").filter({ hasText: BASELINE_QUIZ_NAME });
   await expect(testCard).toBeVisible();
   await testCard.getByRole("button", { name: "Розпочати тест" }).click();
-  await expect(page.getByRole("heading", { name: "Тест #1" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `Тест #${BASELINE_QUIZ_ID}` })).toBeVisible();
 
   const correctAnswers = page.locator("label.answer-option").filter({
     has: page.getByText("correct", { exact: true })
@@ -71,7 +78,7 @@ test("student completes a quiz and sees the persisted result", async ({ page }, 
     response => new URL(response.url()).pathname === "/api/v1/results/me/summary"
   );
   await page.getByRole("link", { name: "Історія результатів" }).click();
-  const result = page.locator(".result-row").filter({ hasText: "Test1" });
+  const result = page.locator(".result-row").filter({ hasText: BASELINE_QUIZ_NAME });
   await expect(result).toContainText("100%");
 
   const list = await listResponse;
@@ -93,9 +100,9 @@ test("administrator can create, update and delete catalog content", async ({ pag
   test.skip(!ADMIN_USERNAME || !ADMIN_PASSWORD, "E2E administrator credentials are required");
   await login(page, ADMIN_USERNAME, ADMIN_PASSWORD);
   await page.getByRole("link", { name: "Адміністрування" }).click();
-  await expect(page.getByRole("heading", { name: "Керуйте платформою" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Адміністрування" })).toBeVisible();
 
-  const suffix = `${Date.now().toString(36).slice(-5)}${testInfo.retry}`;
+  const suffix = uniqueSuffix(testInfo);
   const subjectName = `E2E ${suffix}`;
   const renamedSubject = `E2E updated ${suffix}`;
   const quizName = `E2E quiz ${suffix}`;
@@ -119,7 +126,7 @@ test("administrator can create, update and delete catalog content", async ({ pag
   const quizzes = page.locator("section.admin-card").filter({
     has: page.getByRole("heading", { name: "Тести", exact: true })
   });
-  await expect(quizzes.getByRole("combobox").first()).not.toHaveValue("");
+  await quizzes.getByRole("combobox").first().selectOption({ label: renamedSubject });
   await quizzes.getByLabel("Назва", { exact: true }).fill(quizName);
   await quizzes.getByLabel("Хвилин", { exact: true }).fill("7");
   await quizzes.getByRole("button", { name: "Створити тест" }).click();

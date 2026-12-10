@@ -1,8 +1,17 @@
+import { randomBytes } from "node:crypto";
 import { expect, type Locator, type Page, type Response, type TestInfo } from "@playwright/test";
 
+export const BASELINE_QUIZ_NAME = process.env["E2E_QUIZ_NAME"] ?? "";
+export const BASELINE_QUIZ_ID = Number(process.env["E2E_QUIZ_ID"]);
+
+export function uniqueSuffix(testInfo: TestInfo): string {
+  return `${testInfo.retry}${randomBytes(5).toString("hex")}`;
+}
+
 export function uniqueUsername(testInfo: TestInfo, prefix: string): string {
-  const run = Date.now().toString(36).slice(-6);
-  return `${prefix}${run}${testInfo.retry}`.slice(0, 15);
+  // Keep the random suffix and retry intact within the API's 15-character limit.
+  const suffix = uniqueSuffix(testInfo);
+  return `${prefix.slice(0, 15 - suffix.length)}${suffix}`;
 }
 
 export async function submitAndExpectApiResponse(
@@ -39,7 +48,12 @@ export async function register(page: Page, username: string, password: string): 
   await expect(page).toHaveURL(/#\/quizzes$/);
 }
 
-export async function login(page: Page, username: string, password: string): Promise<void> {
+export async function login(
+  page: Page,
+  username: string,
+  password: string,
+  expectedHash = "#/quizzes"
+): Promise<void> {
   await page.goto("/#/login");
   await page.getByLabel("Логін", { exact: true }).fill(username);
   await page.getByLabel("Пароль", { exact: true }).fill(password);
@@ -49,5 +63,5 @@ export async function login(page: Page, username: string, password: string): Pro
     "/api/v1/auth/login",
     200
   );
-  await expect(page).toHaveURL(/#\/quizzes$/);
+  await expect(page).toHaveURL(url => url.hash === expectedHash);
 }

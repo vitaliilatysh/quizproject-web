@@ -1,0 +1,289 @@
+name: Deploy to DigitalOcean
+
+on:
+  workflow_run:
+    workflows: ["Container delivery"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: DigitalOcean environment
+        type: choice
+        options: [staging, production]
+        default: production
+      image_tag:
+        description: "Published image tag (default: sha- of the selected commit)"
+        required: false
+        type: string
+
+permissions: {}
+
+jobs:
+  # Decides, before anything joins the production deploy queue, whether this
+  # run should deploy at all. Only eligible runs reach the queued job below, so
+  # a failed delivery or a stale, superseded one can never replace a pending
+  # deployment (GitHub replaces the pending run in a concurrency group even
+  # with cancel-in-progress: false).
+  eligibility:
+    name: Decide whether to deploy
+    # A successful image delivery from the default branch deploys straight to
+    # production: the single Droplet has no separate staging stack. The trigger
+    # only starts the run; the signature check and the release gate below still
+    # decide whether anything reaches the server.
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event.workflow_run.conclusion == 'success'
+          && (github.event.workflow_run.event == 'push'
+              || github.event.workflow_run.event == 'workflow_dispatch')
+          && github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      deploy: ${{ steps.head.outputs.deploy }}
+      # The commit to deploy, emitted only once it is known to be trusted: a
+      # manual dispatch's own ref, or a same-repository delivery that is still
+      # the head of the default branch.
+      sha: ${{ steps.head.outputs.sha }}
+    steps:
+      - name: Skip automatic runs for commits that are no longer the branch head
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        shell: bash
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" != workflow_run ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            echo "sha=${DEPLOY_SHA}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          HEAD_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)"
+          if [ "${HEAD_SHA}" = "${DEPLOY_SHA}" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            echo "sha=${HEAD_SHA}" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::main moved on to ${HEAD_SHA}; its own run deploys it."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    name: Deploy to DigitalOcean
+    needs: eligibility
+    if: needs.eligibility.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    # The release gate may wait for sibling checks (E2E, Sonar) to finish.
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    # Job-level, so only runs that passed the eligibility job join the queue.
+    concurrency:
+      group: digitalocean-${{ github.event.inputs.environment || 'production' }}
+      cancel-in-progress: false
+    environment: ${{ github.event.inputs.environment || 'production' }}
+    env:
+      DEPLOY_ENV: ${{ github.event.inputs.environment || 'production' }}
+      DEPLOY_SHA: ${{ needs.eligibility.outputs.sha }}
+      IMAGE_NAME: ghcr.io/${{ github.repository }}
+      DO_HOST: ${{ vars.DO_HOST }}
+      DO_SSH_USER: ${{ vars.DO_SSH_USER || 'deploy' }}
+      DO_SSH_PORT: ${{ vars.DO_SSH_PORT || '22' }}
+
+    steps:
+      # No explicit ref: a workflow_run checks out the default branch head and a
+      # dispatch its selected ref, so code from another branch or a fork can
+      # never be checked out here. The eligibility job only lets a delivery
+      # through when its commit is that head; confirm the two agree.
+      - name: Check out the commit being deployed
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Confirm the checkout is the commit being deployed
+        shell: bash
+        run: |
+          CHECKED_OUT="$(git rev-parse HEAD)"
+          if [ "${CHECKED_OUT}" != "${DEPLOY_SHA}" ]; then
+            echo "::error::Checked out ${CHECKED_OUT}, expected ${DEPLOY_SHA}."
+            exit 1
+          fi
+
+      - name: Check the DigitalOcean connection is configured
+        env:
+          DO_SSH_KEY: ${{ secrets.DO_SSH_KEY }}
+          DO_KNOWN_HOSTS: ${{ secrets.DO_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          for name in DO_HOST DO_SSH_USER DO_SSH_KEY DO_KNOWN_HOSTS; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Configure ${name} in the ${DEPLOY_ENV} GitHub environment."
+              exit 1
+            fi
+          done
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve the published image to a digest
+        env:
+          IMAGE_TAG: ${{ github.event.inputs.image_tag }}
+        shell: bash
+        run: |
+          TAG="${IMAGE_TAG:-sha-${DEPLOY_SHA}}"
+          [[ "$TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]
+          docker pull "${IMAGE_NAME}:${TAG}"
+          DIGESTS="$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "${IMAGE_NAME}:${TAG}")"
+          DIGEST_REF="$(grep -m 1 "^${IMAGE_NAME}@sha256:" <<<"${DIGESTS}")"
+          test -n "${DIGEST_REF}"
+          echo "DIGEST_REF=${DIGEST_REF}" >> "$GITHUB_ENV"
+
+      - name: Verify the image signature before deploying it
+        shell: bash
+        run: |
+          cosign verify \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity-regexp \
+              '^https://github.com/vitaliilatysh/quizproject-web/\.github/workflows/container\.yml@refs/heads/main$' \
+            "${DIGEST_REF}" > /dev/null
+
+      - name: Require successful checks before production
+        if: env.DEPLOY_ENV == 'production'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          IMAGE_SHA="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "${DIGEST_REF}")"
+          python3 .github/scripts/verify_release.py \
+            --repo "${GITHUB_REPOSITORY}" --branch main \
+            --sha "${IMAGE_SHA}" --sha "${DEPLOY_SHA}" \
+            --wait-seconds 1500 \
+            --workflow ci.yml --workflow sonarqube.yml --workflow container.yml --workflow e2e.yml
+
+      # Checked again here: the branch may have moved while this run waited in
+      # the queue or at the release gate, and an older run must not roll
+      # production back after a newer one. An automatic run only
+      # ships the commit that is still the head of main; the newer commit's
+      # own run deploys it. Manual dispatches (including rollbacks) are exempt.
+      - name: Skip automatic deploys of superseded commits
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          HEAD_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)"
+          if [ "${HEAD_SHA}" != "${DEPLOY_SHA}" ]; then
+            echo "::notice::main moved on to ${HEAD_SHA}; its own run deploys it."
+            echo "SUPERSEDED_BY=${HEAD_SHA}" >> "$GITHUB_ENV"
+          fi
+
+      # The fallback is whatever production runs right now, and the baseline
+      # says whether it was healthy. Only a rollout that turns a healthy
+      # production unhealthy is rolled back; an outage that predates it, or
+      # one in the other repository's stack, is left for a person.
+      - name: Record the release to fall back to
+        if: env.SUPERSEDED_BY == ''
+        env:
+          DO_SSH_KEY: ${{ secrets.DO_SSH_KEY }}
+          DO_KNOWN_HOSTS: ${{ secrets.DO_KNOWN_HOSTS }}
+          PUBLIC_ORIGIN: ${{ vars.DO_PUBLIC_ORIGIN || (env.DEPLOY_ENV == 'production' && 'https://quizyourself.org' || '') }}
+        shell: bash
+        run: |
+          if [[ "${PUBLIC_ORIGIN}" != https://* ]]; then
+            echo "::warning::Set DO_PUBLIC_ORIGIN in the ${DEPLOY_ENV} environment to enable automatic rollback."
+            exit 0
+          fi
+          PREVIOUS_REF="$(bash deploy/digitalocean/ship.sh --current-image frontend "$DEPLOY_ENV")"
+          echo "PREVIOUS_REF=${PREVIOUS_REF}" >> "$GITHUB_ENV"
+          BASELINE=unhealthy
+          if python3 -B deploy/digitalocean/post_deploy_check.py --origin "$PUBLIC_ORIGIN" \
+              --component frontend --attempts 3 --interval 5; then
+            BASELINE=healthy
+          fi
+          echo "BASELINE=${BASELINE}" >> "$GITHUB_ENV"
+
+      - name: Deploy the verified image over SSH
+        if: env.SUPERSEDED_BY == ''
+        env:
+          DO_SSH_KEY: ${{ secrets.DO_SSH_KEY }}
+          DO_KNOWN_HOSTS: ${{ secrets.DO_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          bash deploy/digitalocean/ship.sh frontend "$DEPLOY_ENV" "$DIGEST_REF" \
+            "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+      # Container health checks already passed inside the rollout; this one
+      # goes through the public edge, the way users reach the service.
+      - name: Check production through the public origin
+        if: env.SUPERSEDED_BY == '' && env.BASELINE == 'healthy'
+        env:
+          PUBLIC_ORIGIN: ${{ vars.DO_PUBLIC_ORIGIN || (env.DEPLOY_ENV == 'production' && 'https://quizyourself.org' || '') }}
+        shell: bash
+        run: |
+          ROLLOUT_HEALTH=unhealthy
+          if python3 -B deploy/digitalocean/post_deploy_check.py --origin "$PUBLIC_ORIGIN" \
+              --component frontend --attempts 6 --interval 10; then
+            ROLLOUT_HEALTH=healthy
+          fi
+          echo "ROLLOUT_HEALTH=${ROLLOUT_HEALTH}" >> "$GITHUB_ENV"
+
+      - name: Roll back to the previous image when the rollout broke production
+        if: env.ROLLOUT_HEALTH == 'unhealthy'
+        env:
+          DO_SSH_KEY: ${{ secrets.DO_SSH_KEY }}
+          DO_KNOWN_HOSTS: ${{ secrets.DO_KNOWN_HOSTS }}
+          PUBLIC_ORIGIN: ${{ vars.DO_PUBLIC_ORIGIN || (env.DEPLOY_ENV == 'production' && 'https://quizyourself.org' || '') }}
+        shell: bash
+        run: |
+          if [[ -z "${PREVIOUS_REF}" || "${PREVIOUS_REF}" == "${DIGEST_REF}" ]]; then
+            echo "::error::Production is unhealthy after the rollout and there is no earlier image to restore."
+            exit 1
+          fi
+          # The earlier image passed this check when it shipped; verify it again
+          # because its reference came back from the server.
+          cosign verify \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity-regexp \
+              '^https://github.com/vitaliilatysh/quizproject-web/\.github/workflows/container\.yml@refs/heads/main$' \
+            "${PREVIOUS_REF}" > /dev/null
+          echo "::error::Production is unhealthy after the rollout; restoring ${PREVIOUS_REF}."
+          bash deploy/digitalocean/ship.sh frontend "$DEPLOY_ENV" "$PREVIOUS_REF" \
+            "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-rollback"
+          echo "ROLLED_BACK_TO=${PREVIOUS_REF}" >> "$GITHUB_ENV"
+          if python3 -B deploy/digitalocean/post_deploy_check.py --origin "$PUBLIC_ORIGIN" \
+              --component frontend --attempts 6 --interval 10; then
+            echo "ROLLBACK_HEALTH=healthy" >> "$GITHUB_ENV"
+          else
+            echo "ROLLBACK_HEALTH=unhealthy" >> "$GITHUB_ENV"
+            echo "::error::Production is still unhealthy after the rollback."
+          fi
+          # The release itself failed, so the run must stay red.
+          exit 1
+
+      - name: Summarise
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          {
+            echo "### DigitalOcean / ${DEPLOY_ENV}"
+            echo "Image: ${DIGEST_REF:-unresolved}"
+            echo "Commit: ${DEPLOY_SHA}"
+            echo "Trigger: ${GITHUB_EVENT_NAME}"
+            if [ -n "${SUPERSEDED_BY:-}" ]; then
+              echo "Not deployed: superseded by ${SUPERSEDED_BY}"
+            fi
+            echo "Public health before / after: ${BASELINE:-not checked} / ${ROLLOUT_HEALTH:-not checked}"
+            if [ -n "${ROLLED_BACK_TO:-}" ]; then
+              echo "Rolled back to: ${ROLLED_BACK_TO} (${ROLLBACK_HEALTH:-unknown})"
+            fi
+            echo "Result: ${RESULT}"
+          } >> "$GITHUB_STEP_SUMMARY"

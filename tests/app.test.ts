@@ -3,8 +3,20 @@ import test, { afterEach, beforeEach } from "node:test";
 
 import App from "../src/App.js";
 import { resetServerClock } from "../src/clock.js";
-import { fakeToken, loginResponse, stubApi, type StubCall, type StubResponse } from "./support/api-stub.js";
-import { act, click, closeBrowser, openBrowser, render, settle, type, type Rendered } from "./support/dom.js";
+import { loginResponse, seedSession, stubApi, type StubCall, type StubResponse } from "./support/api-stub.js";
+import {
+  act,
+  click,
+  closeBrowser,
+  goTo,
+  openBrowser,
+  render,
+  type Rendered,
+  settle,
+  settleUntil,
+  submit,
+  type
+} from "./support/dom.js";
 
 const realFetch = globalThis.fetch;
 
@@ -16,31 +28,6 @@ afterEach(() => {
 });
 
 const ANSWERS = (attemptId: number): string => `quizproject.answers.${attemptId}`;
-
-function goTo(hash: string): void {
-  act(() => {
-    window.location.hash = hash;
-    window.dispatchEvent(new window.Event("hashchange"));
-  });
-}
-
-function seedSession(
-  username: string,
-  { roles = ["ROLE_USER"], expiresInMs = 900_000 }: { roles?: string[]; expiresInMs?: number } = {}
-): void {
-  sessionStorage.setItem(
-    "quizproject.session",
-    JSON.stringify({
-      accessToken: fakeToken(username, { roles }),
-      tokenType: "Bearer",
-      expiresAt: Date.now() + expiresInMs,
-      refreshToken: `refresh-${username}`,
-      refreshExpiresAt: Date.now() + 604_800_000,
-      username,
-      roles
-    })
-  );
-}
 
 async function signIn(
   view: Rendered<Record<string, never>>,
@@ -92,6 +79,131 @@ function delayedResponse() {
     resolve = done;
   });
   return { promise, resolve };
+}
+
+for (const scenario of [
+  { label: "saving the current URL", url: "http://localhost:8081", external: false, clears: false },
+  {
+    label: "saving an equivalent normalized URL",
+    url: " http://LOCALHOST:8081///?ignored=yes#fragment ",
+    external: false,
+    clears: false
+  },
+  {
+    label: "an equivalent URL saved by another tab",
+    url: "http://LOCALHOST:8081///?ignored=yes#fragment",
+    external: true,
+    clears: false
+  },
+  { label: "saving a different API", url: "https://other.example.com", external: false, clears: true },
+  {
+    label: "a different API saved by another tab",
+    url: "https://other.example.com",
+    external: true,
+    clears: true
+  }
+]) {
+  test(`attempt drafts: ${scenario.label}`, async () => {
+    const api = stubApi({ ...CATALOGUE, "GET /api/v1/attempts/4": attemptBody(4) });
+    seedSession("olena");
+    goTo("#/attempt/4");
+    const view = render(App);
+    await settle();
+    click(view.at<HTMLInputElement>("input[type=checkbox]", 0));
+    await settle();
+    assert.equal(sessionStorage.getItem(ANSWERS(4)), JSON.stringify([101]));
+    goTo("#/settings");
+    await settle();
+
+    if (scenario.external) {
+      localStorage.setItem("quizproject.apiUrl", scenario.url);
+      await act(async () => {
+        window.dispatchEvent(Object.assign(new window.Event("storage"), { key: "quizproject.apiUrl" }));
+      });
+      await settle();
+    } else {
+      type(view.find("input[name=apiUrl]"), scenario.url);
+      await submit(view.find("form"));
+    }
+
+    assert.equal(sessionStorage.getItem(ANSWERS(4)), scenario.clears ? null : JSON.stringify([101]));
+    if (scenario.clears) {
+      assert.equal(
+        sessionStorage.getItem("quizproject.session"),
+        null,
+        "the old API session survived the change"
+      );
+    } else {
+      assert.ok(sessionStorage.getItem("quizproject.session"), "an equivalent API URL ended the session");
+    }
+    if (!scenario.clears) {
+      goTo("#/attempt/4");
+      await settle();
+      assert.equal(view.at<HTMLInputElement>("input[type=checkbox]", 0).checked, true);
+      assert.equal(api.countOf("GET /api/v1/attempts/4"), 1, "the unchanged API discarded the attempt cache");
+    }
+  });
+}
+
+for (const page of ["profile", "results", "admin"] as const) {
+  test(`${page}: relogin with the same username rejects an old 401 and loads fresh data`, async () => {
+    const outgoing = delayedResponse();
+    const incoming = delayedResponse();
+    let loads = 0;
+    const path = {
+      profile: "GET /api/v1/users/me",
+      results: "GET /api/v1/results/me",
+      admin: "GET /api/v1/admin/subjects"
+    }[page];
+    const api = stubApi({
+      ...CATALOGUE,
+      "POST /api/v1/auth/login": loginResponse("olena", { roles: ["ROLE_ADMIN"] }),
+      "POST /api/v1/auth/logout": { body: {} },
+      "GET /api/v1/results/me/summary": { body: { totalAttempts: 0, averageScore: 0, bestScore: 0 } },
+      "GET /api/v1/admin/levels": { body: [] },
+      "GET /api/v1/admin/quizzes": { body: [] },
+      "GET /api/v1/admin/users": { body: [] },
+      "GET /api/v1/admin/results": { body: [] },
+      [path]: () => (++loads === 1 ? outgoing.promise : incoming.promise)
+    });
+    seedSession("olena", { roles: ["ROLE_ADMIN"] });
+    goTo(`#/${page}`);
+    const view = render(App);
+    await settle();
+    assert.equal(api.countOf(path), 1);
+    click(view.findAll("button").find(button => button.textContent === "Вийти"));
+    await settle();
+    goTo("#/login");
+    await signIn(view, "olena");
+    goTo(`#/${page}`);
+    await settle();
+    assert.equal(api.countOf(path), 2, "the new session did not start its own load");
+    await act(async () => {
+      outgoing.resolve({ status: 401, body: { message: "OLD SESSION" } });
+      await settle();
+    });
+    assert.equal(window.location.hash, `#/${page}`);
+    assert.notEqual(sessionStorage.getItem("quizproject.session"), null);
+    assert.equal(api.countOf(path), 2);
+    await act(async () => {
+      incoming.resolve({
+        body:
+          page === "profile"
+            ? {
+                username: "olena",
+                firstName: "Олена",
+                lastName: "Нова",
+                role: "admin",
+                status: "active",
+                registeredAt: "2026-01-01T00:00:00Z",
+                lastLoginAt: null
+              }
+            : []
+      });
+      await settle();
+    });
+    assert.doesNotMatch(view.text(), /OLD SESSION|Сесія завершилась/);
+  });
 }
 
 for (const status of [200, 503]) {
@@ -447,7 +559,7 @@ test("a session that expires keeps the reader's answers for their return", async
     JSON.stringify([101, 102]),
     "an interrupted reader lost the answers they had already chosen"
   );
-  assert.match(view.text(), /Продовжити навчання/);
+  assert.match(view.text(), /З поверненням/);
 });
 
 test("a restored expired access token is refreshed before protected data loads", async () => {
@@ -822,7 +934,7 @@ test("a guarded route sends a stranger to sign in, and remembers where they were
   await settle();
 
   assert.equal(window.location.hash, "#/login");
-  assert.match(view.text(), /Продовжити навчання/);
+  assert.match(view.text(), /З поверненням/);
   assert.equal(sessionStorage.getItem("quizproject.returnTo"), "#/results");
 });
 
@@ -910,14 +1022,17 @@ test("a handover drops the failure the previous reader was looking at", async ()
   const view = render(App);
   await settle();
   goTo("#/results");
-  await settle();
+  // Response parsing and React commits need not finish in three queue turns.
+  // Observe the failure before handing the tab over, then observe the new result.
+  await settleUntil(() => view.text().includes("Сервіс недоступний"));
   assert.match(view.text(), /Сервіс недоступний/, "olena saw no failure to begin with");
 
   click(view.findAll("button").find(button => button.textContent === "Вийти"));
-  await settle();
+  await settleUntil(() => view.query("input[name=username]") !== null);
   await signIn(view, "borys");
+  await settleUntil(() => view.query(".account-name")?.textContent === "borys");
   goTo("#/results");
-  await settle();
+  await settleUntil(() => view.findAll(".result-row").some(row => row.textContent?.includes("Java")));
 
   assert.doesNotMatch(
     view.text(),
@@ -936,7 +1051,7 @@ test("a handover drops the failure the previous reader was looking at", async ()
 // state — and it used to leave them holding the outgoing reader's attempt id.
 // The incoming reader's load then returned at the guard without asking for
 // anything, and nothing retried: the effect's condition was already satisfied,
-// its dependencies do not change again, and an attempt page offers no retry
+// its dependencies do not change again, and the loading screen offers no retry
 // button. The reader sat on a spinner until they reloaded the tab.
 test("a handover does not leave the next reader waiting on a request that is not theirs", async () => {
   let refuseOlenasRequest!: (reason: unknown) => void;
@@ -985,4 +1100,65 @@ test("a handover does not leave the next reader waiting on a request that is not
 
   assert.match(view.text(), /Що таке JVM/, "olena's failure replaced the attempt borys was reading");
   assert.doesNotMatch(view.text(), /з’єднатися з API/, "olena's failure was reported onto borys's screen");
+});
+
+// The test above lost this race now and then: whether the sign-in's session and
+// its return-to route reached React in one commit depended on whether the
+// hashchange beat the render. When it did, the attempt was asked for once on the
+// outgoing reader's behalf, thrown away, and asked for again after the handover.
+// Moving the route from inside the session write makes that ordering certain.
+test("a sign-in that lands together with its return-to route asks for the attempt once", async () => {
+  let asked = 0;
+  const api = stubApi({
+    ...CATALOGUE,
+    "POST /api/v1/auth/login": loginResponse("borys"),
+    "POST /api/v1/auth/logout": { body: {} },
+    // Olena's request stays out, as in the test above, so nothing is cached
+    // for attempt 4 when Borys arrives.
+    "GET /api/v1/attempts/4": () => {
+      asked += 1;
+      return asked === 1 ? new Promise<never>(() => {}) : attemptBody(4)();
+    }
+  });
+
+  seedSession("olena");
+  goTo("#/attempt/4");
+  const view = render(App);
+  await settleUntil(() => api.countOf("GET /api/v1/attempts/4") === 1);
+
+  click(view.findAll("button").find(button => button.textContent === "Вийти"));
+  await settleUntil(() => view.query("input[name=username]") !== null);
+  // The moment the sign-in writes Borys's session, the route moves to the
+  // attempt in the same tick, before React has rendered the session. That is
+  // the ordering the test above met when its hashchange beat the render.
+  const storage = globalThis.sessionStorage;
+  globalThis.sessionStorage = new Proxy(storage, {
+    get(target, name) {
+      if (name === "setItem") {
+        return (key: string, value: string) => {
+          target.setItem(key, value);
+          if (key === "quizproject.session" && value.includes("borys")) {
+            window.location.hash = "#/attempt/4";
+            window.dispatchEvent(new window.Event("hashchange"));
+          }
+        };
+      }
+      const value: unknown = Reflect.get(target, name, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    }
+  });
+  try {
+    await signIn(view, "borys");
+  } finally {
+    globalThis.sessionStorage = storage;
+  }
+  await settleUntil(
+    () => view.query(".account-name")?.textContent === "borys" && /Що таке JVM/.test(view.text())
+  );
+
+  assert.equal(
+    api.countOf("GET /api/v1/attempts/4"),
+    2,
+    "borys's attempt was requested before the handover and then again after it"
+  );
 });

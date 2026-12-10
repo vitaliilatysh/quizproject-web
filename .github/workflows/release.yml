@@ -1,0 +1,98 @@
+name: Publish release
+
+# GitHub releases are created here, with this workflow's GITHUB_TOKEN, so that
+# a maintainer (or an automation that may only dispatch workflows) can publish
+# one without a personal token. Nothing is built or deployed: the release only
+# tags a main commit whose release checks already passed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag, e.g. v1.2.3"
+        required: true
+        type: string
+      sha:
+        description: "Full commit SHA on main (default: the selected ref's head)"
+        required: false
+        type: string
+      title:
+        description: "Title after the version, e.g. 'Automatic production deploy'"
+        required: false
+        type: string
+      notes:
+        description: "Release notes in Markdown (empty: GitHub-generated notes)"
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: publish-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish GitHub release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+      RELEASE_SHA: ${{ inputs.sha || github.sha }}
+      TITLE: ${{ inputs.title }}
+      NOTES: ${{ inputs.notes }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Validate the version and commit
+        shell: bash
+        run: |
+          if [[ ! "${VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version must look like v1.2.3"
+            exit 1
+          fi
+          if [[ ! "${RELEASE_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::sha must be a full 40-character commit SHA"
+            exit 1
+          fi
+          STATUS="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${RELEASE_SHA}...main" --jq .status)"
+          if [ "${STATUS}" != identical ] && [ "${STATUS}" != ahead ]; then
+            echo "::error::${RELEASE_SHA} is not on main (${STATUS})"
+            exit 1
+          fi
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${VERSION}" > /dev/null 2>&1; then
+            echo "::error::tag ${VERSION} already exists"
+            exit 1
+          fi
+
+      - name: Require the release checks to have passed
+        shell: bash
+        run: |
+          python3 .github/scripts/verify_release.py \
+            --repo "${GITHUB_REPOSITORY}" --branch main \
+            --sha "${RELEASE_SHA}" --wait-seconds 0 \
+            --workflow ci.yml --workflow sonarqube.yml --workflow container.yml --workflow e2e.yml
+
+      - name: Create the release
+        shell: bash
+        run: |
+          NAME="${VERSION}"
+          if [ -n "${TITLE}" ]; then
+            NAME="${VERSION} — ${TITLE}"
+          fi
+          ARGS=(--target "${RELEASE_SHA}" --title "${NAME}" --latest)
+          if [ -n "${NOTES}" ]; then
+            printf '%s\n' "${NOTES}" > "${RUNNER_TEMP}/notes.md"
+            ARGS+=(--notes-file "${RUNNER_TEMP}/notes.md")
+          else
+            ARGS+=(--generate-notes)
+          fi
+          URL="$(gh release create "${VERSION}" "${ARGS[@]}")"
+          echo "### Released ${NAME}" >> "$GITHUB_STEP_SUMMARY"
+          echo "${URL}" >> "$GITHUB_STEP_SUMMARY"

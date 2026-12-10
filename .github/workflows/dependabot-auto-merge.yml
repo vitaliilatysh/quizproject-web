@@ -1,0 +1,47 @@
+name: Dependabot auto-merge
+
+# Turns on GitHub's own auto-merge for patch and minor Dependabot updates.
+# GitHub then squash-merges once every check the default-branch ruleset
+# requires has passed; majors stay open for a person to review.
+#
+# The merge is enabled with DEPENDABOT_AUTOMERGE_TOKEN (a Dependabot secret),
+# not GITHUB_TOKEN: a merge made with GITHUB_TOKEN starts no push workflows, so
+# the image would never be published or deployed. No PR code is checked out
+# or run here.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  enable:
+    # Numeric ids, not logins: 49699333 is dependabot[bot]. Both the PR author
+    # and whoever triggered this run must be Dependabot itself.
+    if: >-
+      github.event.pull_request.user.id == 49699333
+      && github.event.sender.id == 49699333
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Read Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+      - name: Enable auto-merge for patch and minor updates
+        if: >-
+          steps.metadata.outputs.update-type == 'version-update:semver-patch'
+          || steps.metadata.outputs.update-type == 'version-update:semver-minor'
+        env:
+          GH_TOKEN: ${{ secrets.DEPENDABOT_AUTOMERGE_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::DEPENDABOT_AUTOMERGE_TOKEN is not set as a Dependabot secret"
+            exit 1
+          fi
+          gh pr merge --auto --squash "$PR_URL"

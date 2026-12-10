@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { LoadingPage } from "./components/loading-page.js";
 import { pageTitle, useRoute } from "./app/navigation.js";
 import { useToasts } from "./app/use-toasts.js";
 import {
@@ -38,23 +39,6 @@ const AdminPage = lazy(async () => {
   return { default: module.AdminPage };
 });
 
-/**
- * What stands in while the panel's chunk is in flight.
- *
- * The same markup AdminPage shows while its own six requests are in flight, so
- * the two waits look like one: a reader who opens administration sees one
- * heading, not a flash of something else and then this.
- */
-function AdminPageLoading() {
-  return (
-    <section className="section-pad content-page">
-      <p className="eyebrow">Адміністрування</p>
-      <h1>Готуємо панель…</h1>
-      <div className="result-skeleton" />
-    </section>
-  );
-}
-
 export { friendlyError } from "./app/errors.js";
 
 export default function App() {
@@ -74,7 +58,7 @@ export default function App() {
   const accountName = auth.session?.username ?? null;
   const activeAccount = useRef<string | null>(accountName);
 
-  const catalogue = useQuizCatalogue(auth.api, route.name);
+  const catalogue = useQuizCatalogue(auth.api.catalogue, route.name);
   const account = useAccountData(
     auth.api,
     auth.session,
@@ -84,7 +68,7 @@ export default function App() {
     auth.handleAuthError
   );
   const admin = useAdminData({
-    api: auth.api,
+    api: auth.api.admin,
     session: auth.session,
     accessReady: auth.accessReady,
     routeName: route.name,
@@ -94,7 +78,7 @@ export default function App() {
     toast
   });
   const adminQuestions = useAdminQuestions({
-    api: auth.api,
+    api: auth.api.admin,
     session: auth.session,
     activeAccount,
     handleAuthError: auth.handleAuthError
@@ -104,7 +88,7 @@ export default function App() {
     admin.invalidate();
   }, [account.invalidateResults, admin.invalidate]);
   const attempts = useAttempts({
-    api: auth.api,
+    api: auth.api.catalogue,
     session: auth.session,
     accessReady: auth.accessReady,
     route,
@@ -117,8 +101,10 @@ export default function App() {
 
   const resetProtectedData = useCallback(() => {
     account.reset();
-    admin.invalidate();
-  }, [account.reset, admin.invalidate]);
+    admin.reset();
+    adminQuestions.reset();
+    attempts.cancelPending();
+  }, [account.reset, admin.reset, adminQuestions.reset, attempts.cancelPending]);
   const authActions = useAuthActions({
     api: auth.api,
     apiUrl: settings.apiUrl,
@@ -133,11 +119,12 @@ export default function App() {
   // The relays always point at the latest feature callbacks while preserving a
   // stable identity for the settings/session effects that subscribe to them.
   protectedReset.current = resetProtectedData;
-  apiReset.current = external => {
+  apiReset.current = () => {
     catalogue.invalidate();
-    if (external) account.reset();
-    else account.invalidateResults();
+    account.reset();
     admin.reset();
+    adminQuestions.reset();
+    attempts.reset();
   };
 
   useEffect(() => {
@@ -148,18 +135,23 @@ export default function App() {
   // A token refresh keeps the same owner. A genuinely different login drops
   // every account-bound cache, including answers persisted outside React.
   useEffect(() => {
-    if (accountName === null || activeAccount.current === accountName) return;
+    if (accountName === null) {
+      resetProtectedData();
+      return;
+    }
+    if (activeAccount.current === accountName) return;
     activeAccount.current = accountName;
     account.reset();
     admin.reset();
     adminQuestions.reset();
     attempts.reset();
-  }, [account.reset, accountName, admin.reset, adminQuestions.reset, attempts.reset]);
+  }, [account.reset, accountName, admin.reset, adminQuestions.reset, attempts.reset, resetProtectedData]);
 
   const logout = useCallback(() => {
     authActions.clearPasswordError();
+    resetProtectedData();
     auth.logout();
-  }, [auth.logout, authActions.clearPasswordError]);
+  }, [auth.logout, authActions.clearPasswordError, resetProtectedData]);
 
   let page;
   if (route.name === "home") {
@@ -251,19 +243,20 @@ export default function App() {
         selected={attempts.selection}
         completion={attempts.completions[attemptId]}
         busy={actionBusy === `complete-${attemptId}`}
+        onRetry={invalid ? undefined : () => void attempts.load(attemptId)}
         onToggle={attempts.toggle}
         onComplete={id => void attempts.complete(id)}
       />
     );
   } else if (route.name === "admin") {
     page = (
-      <Suspense fallback={<AdminPageLoading />}>
+      <Suspense fallback={<LoadingPage eyebrow="Адміністрування" title="Готуємо панель…" />}>
         <AdminPage
           data={admin.data}
           loading={admin.loading}
           error={admin.error}
           busy={actionBusy}
-          api={auth.api}
+          api={auth.api.admin}
           resultRange={admin.resultRange}
           onResultRangeChange={admin.changeResultRange}
           onUsersPageChange={admin.setUsersPage}

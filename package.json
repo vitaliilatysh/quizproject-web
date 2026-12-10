@@ -8,6 +8,10 @@
     "node": ">=22.13.0"
   },
   "scripts": {
+    "api:setup": "npm --prefix tools/openapi ci",
+    "api:generate": "node tools/openapi/generate.mjs",
+    "api:check": "node tools/openapi/generate.mjs --check",
+    "api:test": "node --test tools/openapi/generate.test.mjs",
     "dev": "vite --host 127.0.0.1 --port 4173",
     "build": "vite build && node scripts/prepare-hosting.mts",
     "typecheck": "tsc --noEmit",
@@ -20,23 +24,24 @@
     "coverage:check": "rm -rf .coverage-v8 && NODE_V8_COVERAGE=.coverage-v8 node --import ./tests/support/register.mts --test --test-timeout=30000 --experimental-test-coverage --test-coverage-exclude='tests/**' --test-coverage-functions=100 --test-coverage-branches=96 tests/*.test.ts && node scripts/coverage-lines.mts .coverage-v8 100",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
-    "check": "npm run typecheck && npm run format:check && npm run lint && npm run coverage:check && npm run build"
+    "check": "npm run api:check && npm run api:test && npm run typecheck && npm run format:check && npm run lint && npm run coverage:check && npm run build"
   },
   "dependencies": {
-    "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "@sentry/browser": "11.12.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@playwright/test": "1.63.0",
-    "@types/node": "26.6.4",
-    "@types/react": "19.3.0",
+    "@playwright/test": "1.65.1",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.1.2",
+    "@vitejs/plugin-react": "6.3.0",
     "esbuild": "0.28.2",
-    "happy-dom": "20.14.5",
-    "oxlint": "^1.87.0",
-    "prettier": "3.9.9",
+    "happy-dom": "21.0.4",
+    "oxlint": "^1.96.0",
+    "prettier": "3.10.1",
     "typescript": "7.0.2",
-    "vite": "8.3.3"
+    "vite": "8.4.0"
   }
 }
