@@ -113,7 +113,7 @@ test("invalid or externally referenced contracts fail closed", async () => {
     /External \$refs/
   );
   await assert.rejects(run(["--schema", "missing.json"]), /requires --source/);
-  await assert.rejects(run(["--source", "master"]), /full backend commit SHA/);
+  await assert.rejects(run(["--source", "main"]), /full backend commit SHA/);
   await assert.rejects(run(["--typo"]), /Unknown option/);
 });
 
