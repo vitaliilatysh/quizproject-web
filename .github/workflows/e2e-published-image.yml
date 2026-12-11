@@ -1,6 +1,6 @@
 # Companion to e2e.yml, not a replacement for it.
 #
-# e2e.yml builds the backend from quizproject@master and is the gate on every
+# e2e.yml builds the backend from quizproject@main and is the gate on every
 # web pull request: it stays on sources so a backend change and the web change
 # that depends on it can land together without the web PR failing on an image
 # that has not been published yet.
@@ -28,9 +28,9 @@ on:
   workflow_dispatch:
     inputs:
       image_ref:
-        description: 'Backend image tag or digest to test (default: master)'
+        description: 'Backend image tag or digest to test (default: main)'
         required: false
-        default: master
+        default: main
 
 permissions:
   contents: read
@@ -98,7 +98,7 @@ jobs:
       - name: Pull the published image and resolve its digest
         shell: bash
         env:
-          IMAGE_REF: ${{ github.event.inputs.image_ref || 'master' }}
+          IMAGE_REF: ${{ github.event.inputs.image_ref || 'main' }}
         run: |
           case "${IMAGE_REF}" in
             sha256:*) IMAGE="${BACKEND_IMAGE}@${IMAGE_REF}" ;;
@@ -127,7 +127,7 @@ jobs:
           cosign verify \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             --certificate-identity-regexp \
-              '^https://github.com/vitaliilatysh/quizproject/\.github/workflows/container\.yml@' \
+              '^https://github.com/vitaliilatysh/quizproject/\.github/workflows/container\.yml@refs/heads/(main|master)$' \
             "${DIGEST_REF}" > /dev/null
 
       # --network host lets the container reach the MySQL and Redis service
