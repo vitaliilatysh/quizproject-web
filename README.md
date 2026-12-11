@@ -198,7 +198,7 @@ Playwright сам запускає локальний Vite; поза CI може
 
 | Workflow | Запуск | Дія |
 | --- | --- | --- |
-| [CI](.github/workflows/ci.yml) | PR, push у `main`, вручну; щодня 06:31 UTC | повна перевірка frontend, контракту й вразливостей production-залежностей; щоденний запуск перевіряє контракт з backend `master` і вразливості |
+| [CI](.github/workflows/ci.yml) | PR, push у `main`, вручну; щодня 06:31 UTC | повна перевірка frontend, контракту й вразливостей production-залежностей; щоденний запуск перевіряє контракт з backend `main` і вразливості |
 | [SonarQube analysis](.github/workflows/sonarqube.yml) | PR, push у `main`, вручну | LCOV, SonarCloud і блокувальний quality gate |
 | [Full-stack E2E](.github/workflows/e2e.yml) | PR, push у `main`, вручну | Playwright проти backend із джерел, MySQL і Redis |
 | [E2E against published API image](.github/workflows/e2e-published-image.yml) | щодня 03:00 UTC, вручну | той самий набір проти опублікованого backend image з перевіркою cosign |
@@ -278,7 +278,7 @@ Delivery публікує `ghcr.io/vitaliilatysh/quizproject-web:main` і `sha-<
 `DO_PUBLIC_ORIGIN` перевизначає його. Для staging потрібно вказати власний origin.
 
 Повні інструкції: [frontend deployment](deploy/digitalocean/README.md) і
-[спільне налаштування сервера](https://github.com/vitaliilatysh/quizproject/blob/master/docs/digitalocean-deployment.md).
+[спільне налаштування сервера](https://github.com/vitaliilatysh/quizproject/blob/main/docs/digitalocean-deployment.md).
 
 Локальна перевірка статичного контейнера:
 
