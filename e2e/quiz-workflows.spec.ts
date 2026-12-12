@@ -96,7 +96,9 @@ test("student completes a quiz and sees the persisted result", async ({ page }, 
   await expect(page.locator(".result-summary strong")).toHaveText(["1", "100%", "100%"]);
 });
 
-test("administrator can create, update and delete catalog content", async ({ page }, testInfo) => {
+test("administrator can edit catalogue content, archive quizzes and remove unused subjects", async ({
+  page
+}, testInfo) => {
   test.skip(!ADMIN_USERNAME || !ADMIN_PASSWORD, "E2E administrator credentials are required");
   await login(page, ADMIN_USERNAME, ADMIN_PASSWORD);
   await page.getByRole("link", { name: "Адміністрування" }).click();
@@ -167,10 +169,17 @@ test("administrator can create, update and delete catalog content", async ({ pag
   await expect(question).toHaveCount(0);
 
   page.once("dialog", dialog => dialog.accept());
-  await quizRow.getByRole("button", { name: "Видалити" }).click();
+  await quizRow.getByRole("button", { name: "Архівувати" }).click();
   await expect(quizzes.locator(".admin-table__row").filter({ hasText: updatedQuizName })).toHaveCount(0);
 
+  // A subject referenced by an archived quiz is retained. Exercise removal on
+  // an unused subject instead, so catalogue history stays intact.
+  const unusedSubject = `E2E unused ${suffix}`;
+  await subjects.getByPlaceholder("Новий предмет").fill(unusedSubject);
+  await subjects.getByRole("button", { name: "Додати" }).click();
+  const unusedRow = subjects.locator(".admin-list__row").filter({ hasText: unusedSubject });
+  await expect(unusedRow).toBeVisible();
   page.once("dialog", dialog => dialog.accept());
-  await subjectRow.getByRole("button", { name: "Видалити" }).click();
-  await expect(subjects.locator(".admin-list__row").filter({ hasText: renamedSubject })).toHaveCount(0);
+  await unusedRow.getByRole("button", { name: "Видалити" }).click();
+  await expect(unusedRow).toHaveCount(0);
 });

@@ -413,7 +413,7 @@ test("the quiz form creates, then edits the quiz it was pointed at, then lets go
   assert.equal(saveButton().textContent, "Створити тест");
 });
 
-test("deleting the quiz that is open in the editor closes the editor with it", async () => {
+test("archiving the quiz that is open in the editor closes the editor with it", async () => {
   const run = executor();
   const { api } = stubbedApi();
   const view = await mount({ api, onExecute: run.execute, questions: [question()] });
@@ -423,7 +423,9 @@ test("deleting the quiz that is open in the editor closes the editor with it", a
   await settle();
 
   assert.deepEqual(run.keys, ["quiz-delete"]);
-  assert.match(String(answered.at(-1)), /разом із запитаннями/);
+  assert.match(String(answered.at(-1)), /Архівувати тест/);
+  assert.match(String(answered.at(-1)), /спроби та результати збережуться/);
+  assert.equal(run.messages.at(-1), "Тест архівовано.");
   assert.match(
     view.text(),
     /Спочатку створіть тест/,
