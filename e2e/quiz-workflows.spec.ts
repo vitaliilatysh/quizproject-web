@@ -96,7 +96,9 @@ test("student completes a quiz and sees the persisted result", async ({ page }, 
   await expect(page.locator(".result-summary strong")).toHaveText(["1", "100%", "100%"]);
 });
 
-test("administrator can edit catalogue content, archive quizzes and remove unused subjects", async ({ page }, testInfo) => {
+test("administrator can edit catalogue content, archive quizzes and remove unused subjects", async ({
+  page
+}, testInfo) => {
   test.skip(!ADMIN_USERNAME || !ADMIN_PASSWORD, "E2E administrator credentials are required");
   await login(page, ADMIN_USERNAME, ADMIN_PASSWORD);
   await page.getByRole("link", { name: "Адміністрування" }).click();
