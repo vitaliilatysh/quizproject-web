@@ -204,7 +204,7 @@ Playwright сам запускає локальний Vite; поза CI може
 | [CI](.github/workflows/ci.yml) | PR, push у `main`, вручну; щодня 06:31 UTC | повна перевірка frontend, контракту й вразливостей production-залежностей; щоденний запуск перевіряє контракт з backend `main` і вразливості |
 | [SonarQube analysis](.github/workflows/sonarqube.yml) | PR, push у `main`, вручну | LCOV, SonarCloud і блокувальний quality gate |
 | [Full-stack E2E](.github/workflows/e2e.yml) | PR, push у `main`, вручну | Playwright проти backend із джерел, MySQL і Redis |
-| [E2E against published API image](.github/workflows/e2e-published-image.yml) | щодня 03:00 UTC, вручну | той самий набір проти опублікованого backend image з перевіркою cosign |
+| [E2E against published API image](.github/workflows/e2e-published-image.yml) | push у `main`, PR зі змінами перевірки/деплою, щодня 03:00 UTC, вручну | Playwright проти підписаного незмінного образу API; результат прив’язаний до SHA фронту та digest API |
 | [Container delivery](.github/workflows/container.yml) | PR, push у `main`, вручну | Docker/Compose smoke-тести; публікація, SBOM/provenance і cosign |
 | [Dependabot auto-merge](.github/workflows/dependabot-auto-merge.yml) | Dependabot PR | вмикає рідний auto-merge GitHub для patch/minor-оновлень |
 | [Deploy to DigitalOcean](.github/workflows/deploy-digitalocean.yml) | автоматично після delivery з `main`; вручну для rollback | release gates, перевірка підпису та rollout за digest |
@@ -224,6 +224,20 @@ npm-пакетів. Тому Trivy читає `package-lock.json`. devDependenci
 **Dependabot security updates** (Settings → Code security). Version updates, налаштовані в
 `dependabot.yml`, оновлюють лише прямі залежності, тож транзитивна вразливість без alerts
 лишається непоміченою.
+
+Перед production-деплоєм фронту workflow читає digest поточного бекенду на сервері
+й вимагає успішний E2E саме для цієї версії API та SHA коду всередині образу фронту.
+Перевірка опублікованого API запускається паралельно з CI на `main`; її результат
+можна повторно використати протягом 14 днів. Якщо потрібна інша пара або результат
+прострочений, deploy запитує окремий запуск у цьому ж репозиторії та чекає його.
+Для цього його короткоживучий `GITHUB_TOKEN` має `actions: write`; окремий PAT не потрібен.
+Результати PR, fork, розкладу, іншого digest або попередньої спроби workflow не можуть
+дозволити production-деплой. Невдалий результат потрібної пари блокує розгортання.
+
+Під спільним серверним `flock` digest API звіряється ще раз: якщо бекенд змінився
+під час CI, фронт не активується й deployment треба повторити для нової пари.
+Ця перевірка захищає розгортання фронту; backend workflow працює у своєму репозиторії.
+Докладніші правила наведені у [перевірці сумісності](docs/api-compatibility-gate.md).
 
 SonarCloud потребує `SONAR_TOKEN`; job пропускається для запусків від `dependabot[bot]`.
 Dependabot auto-merge вмикає рідний auto-merge GitHub лише для patch- і minor-оновлень

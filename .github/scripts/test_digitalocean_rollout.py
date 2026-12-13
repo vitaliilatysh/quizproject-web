@@ -54,8 +54,8 @@ if release=="2-1" and command==os.environ.get("FAKE_FAIL"): sys.exit(1)
         (directory/"image.env").chmod(0o644)
         return directory
 
-    def run_release(self,image=IMAGE):
-        return subprocess.run(["bash",str(self.release/"rollout.sh"),COMPONENT,"production",image],
+    def run_release(self,image=IMAGE,expected_backend=""):
+        return subprocess.run(["bash",str(self.release/"rollout.sh"),COMPONENT,"production",image,expected_backend],
                               env=self.env,text=True,capture_output=True,timeout=10)
 
     def calls(self):
@@ -98,6 +98,44 @@ if release=="2-1" and command==os.environ.get("FAKE_FAIL"): sys.exit(1)
                 fcntl.flock(lock, fcntl.LOCK_UN)
                 stdout, stderr = process.communicate(timeout=10)
             self.assertEqual(process.returncode, 0, stderr)
+
+    def backend(self, image):
+        current = self.base / "production/backend/current"
+        current.mkdir(parents=True, exist_ok=True)
+        (current / "image.env").write_text("APP_IMAGE=" + image + "\n")
+
+    def test_only_the_checked_backend_pair_can_activate(self):
+        backend = "ghcr.io/vitaliilatysh/quizproject@sha256:" + "c" * 64
+        self.backend(backend)
+        result = self.run_release(expected_backend=backend)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.root / "current").resolve(), self.release)
+
+    def test_backend_change_while_waiting_for_the_host_lock_blocks_activation(self):
+        backend = "ghcr.io/vitaliilatysh/quizproject@sha256:" + "c" * 64
+        self.backend(backend)
+        previous = self.previous()
+        with (self.base / "production/.deploy.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            process = subprocess.Popen(["bash", str(self.release / "rollout.sh"), COMPONENT,
+                                        "production", IMAGE, backend], env=self.env, text=True,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                time.sleep(0.15)
+                self.assertIsNone(process.poll())
+                self.backend(backend.replace("c" * 64, "d" * 64))
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+                stdout, stderr = process.communicate(timeout=10)
+        self.assertNotEqual(process.returncode, 0)
+        self.assertIn("Backend changed", stderr)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual((self.root / "current").resolve(), previous)
+
+    def test_backend_guard_rejects_a_mutable_reference(self):
+        result = self.run_release(expected_backend="ghcr.io/vitaliilatysh/quizproject:main")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.calls(), [])
 
     def test_failed_start_restores_previous_release(self):
         previous=self.previous()

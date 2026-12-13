@@ -4,6 +4,12 @@ set -euo pipefail
 component=${1:?backend or frontend is required}
 environment=${2:?staging or production is required}
 image=${3:?an immutable image is required}
+expected_backend=${4:-}
+if [[ -n "$expected_backend" ]]; then
+  [[ "$component" == frontend ]]
+  [[ "$expected_backend" == ghcr.io/vitaliilatysh/quizproject@sha256:* ]]
+  [[ "${expected_backend#ghcr.io/vitaliilatysh/quizproject@sha256:}" =~ ^[0-9a-f]{64}$ ]]
+fi
 case "$component" in
   backend) repository=ghcr.io/vitaliilatysh/quizproject; service=api ;;
   frontend) repository=ghcr.io/vitaliilatysh/quizproject-web; service=web ;;
@@ -44,6 +50,15 @@ fi
 # frontend jobs on the host. Both copies use the same environment-level lock.
 exec 9>"$base/$environment/.deploy.lock"
 flock --exclusive --wait 600 9
+# Recheck under the shared host lock: the backend may have changed while CI ran.
+if [[ -n "$expected_backend" ]]; then
+  backend_file="$base/$environment/backend/current/image.env"
+  actual_backend=$(sed -n 's/^APP_IMAGE=//p' "$backend_file")
+  if [[ "$actual_backend" != "$expected_backend" ]]; then
+    echo 'Backend changed since compatibility checks; rerun deployment.' >&2
+    exit 1
+  fi
+fi
 previous=''
 if [[ -e "$root/current" || -L "$root/current" ]]; then
   [[ -L "$root/current" ]]
