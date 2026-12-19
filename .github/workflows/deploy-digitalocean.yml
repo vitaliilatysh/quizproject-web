@@ -78,7 +78,7 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-      actions: read
+      actions: write
       packages: read
     # Job-level, so only runs that passed the eligibility job join the queue.
     concurrency:
@@ -185,6 +185,23 @@ jobs:
             echo "SUPERSEDED_BY=${HEAD_SHA}" >> "$GITHUB_ENV"
           fi
 
+      # actions: write is used only to request a digest-specific check in this
+      # repository when the parallel main check tested a different API image.
+      - name: Verify compatibility with the running backend
+        if: env.DEPLOY_ENV == 'production' && env.SUPERSEDED_BY == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DO_SSH_KEY: ${{ secrets.DO_SSH_KEY }}
+          DO_KNOWN_HOSTS: ${{ secrets.DO_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          BACKEND_REF="$(bash deploy/digitalocean/ship.sh --current-image backend "$DEPLOY_ENV")"
+          IMAGE_SHA="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$DIGEST_REF")"
+          python3 -B .github/scripts/verify_api_compatibility.py \
+            --repo "$GITHUB_REPOSITORY" --source-sha "$IMAGE_SHA" --workflow-sha "$DEPLOY_SHA" \
+            --backend-image "$BACKEND_REF" --wait-seconds 900
+          echo "EXPECTED_BACKEND_IMAGE=$BACKEND_REF" >> "$GITHUB_ENV"
+
       # The fallback is whatever production runs right now, and the baseline
       # says whether it was healthy. Only a rollout that turns a healthy
       # production unhealthy is rolled back; an outage that predates it, or
@@ -218,7 +235,7 @@ jobs:
         shell: bash
         run: |
           bash deploy/digitalocean/ship.sh frontend "$DEPLOY_ENV" "$DIGEST_REF" \
-            "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" "${EXPECTED_BACKEND_IMAGE:-}"
 
       # Container health checks already passed inside the rollout; this one
       # goes through the public edge, the way users reach the service.

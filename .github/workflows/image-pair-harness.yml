@@ -1,0 +1,28 @@
+name: Published image-pair harness
+on:
+  pull_request:
+    paths:
+      - .github/actions/verify-image-pair/**
+      - .github/workflows/image-pair-harness.yml
+      - .github/scripts/test_image_pair*.py
+  push:
+    branches: [main]
+    paths:
+      - .github/actions/verify-image-pair/**
+      - .github/workflows/image-pair-harness.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  packages: read
+jobs:
+  images:
+    name: Browser tests against both published images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/verify-image-pair
+        with:
+          backend-image: ghcr.io/vitaliilatysh/quizproject:main
+          harness-sha: ${{ github.sha }}

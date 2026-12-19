@@ -27,7 +27,11 @@ export default async function setup(config: FullConfig): Promise<() => Promise<v
         for (const id of quizzes) {
           expect((await api.delete(`/api/v1/admin/quizzes/${id}`, { headers })).ok()).toBe(true);
         }
-        expect((await api.delete(`/api/v1/admin/subjects/${subjectId}`, { headers })).ok()).toBe(true);
+        // Archived quizzes retain their subject and attempt history. The E2E
+        // database is disposable; only a subject with no created quizzes is removable.
+        if (quizzes.length === 0) {
+          expect((await api.delete(`/api/v1/admin/subjects/${subjectId}`, { headers })).ok()).toBe(true);
+        }
       }
     } finally {
       await api.dispose();

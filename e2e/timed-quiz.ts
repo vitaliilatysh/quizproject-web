@@ -18,7 +18,7 @@ async function administrate(request: APIRequestContext): Promise<Record<string, 
 export const test = base.extend<{ timedQuiz: CreateTimedQuiz }>({
   timedQuiz: async ({ request }, use) => {
     test.skip(!ADMIN_USERNAME || !ADMIN_PASSWORD, "E2E administrator credentials are required");
-    const subjects: number[] = [];
+    const unusedSubjects = new Set<number>();
     const quizzes: number[] = [];
     try {
       await use(async (name, minutes, question) => {
@@ -29,7 +29,7 @@ export const test = base.extend<{ timedQuiz: CreateTimedQuiz }>({
         });
         expect(subjectResponse.status()).toBe(201);
         const subject = (await subjectResponse.json()) as { id: number };
-        subjects.push(subject.id);
+        unusedSubjects.add(subject.id);
         const levelsResponse = await request.get(`${API}/api/v1/admin/levels`, { headers });
         expect(levelsResponse.status()).toBe(200);
         const levels = (await levelsResponse.json()) as Array<{ id: number }>;
@@ -41,6 +41,7 @@ export const test = base.extend<{ timedQuiz: CreateTimedQuiz }>({
         expect(quizResponse.status()).toBe(201);
         const quiz = (await quizResponse.json()) as { id: number };
         quizzes.push(quiz.id);
+        unusedSubjects.delete(subject.id);
         const questionResponse = await request.post(`${API}/api/v1/admin/quizzes/${quiz.id}/questions`, {
           headers,
           data: {
@@ -57,14 +58,15 @@ export const test = base.extend<{ timedQuiz: CreateTimedQuiz }>({
         return quiz;
       });
     } finally {
-      if (subjects.length) {
+      if (unusedSubjects.size || quizzes.length) {
         // The short access token expires during a one-minute deadline test.
-        // Authenticate again so teardown really removes the created fixtures.
+        // Authenticate again to archive the owned quizzes. Their subjects and
+        // attempt history stay in the disposable test database.
         const headers = await administrate(request);
         for (const id of quizzes) {
           expect((await request.delete(`${API}/api/v1/admin/quizzes/${id}`, { headers })).ok()).toBe(true);
         }
-        for (const id of subjects) {
+        for (const id of unusedSubjects) {
           expect((await request.delete(`${API}/api/v1/admin/subjects/${id}`, { headers })).ok()).toBe(true);
         }
       }

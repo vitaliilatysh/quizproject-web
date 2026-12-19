@@ -202,8 +202,9 @@ export function AdminPage({
       timeToPassMinutes: quiz.timeToPassMinutes
     });
   const deleteQuiz = async (quiz: AdminQuiz): Promise<void> => {
-    if (!window.confirm(`Видалити тест «${quiz.name}» разом із запитаннями та спробами?`)) return;
-    const result = await onExecute("quiz-delete", () => api.deleteQuiz(quiz.id), "Тест видалено.");
+    if (!window.confirm(`Архівувати тест «${quiz.name}»? Розпочаті спроби та результати збережуться.`))
+      return;
+    const result = await onExecute("quiz-delete", () => api.deleteQuiz(quiz.id), "Тест архівовано.");
     if (result !== null && String(quiz.id) === selectedQuizId) setSelectedQuizId("");
   };
   const changeAnswer = <K extends "text" | "correct">(key: string, field: K, value: AnswerDraft[K]): void =>
@@ -443,7 +444,7 @@ export function AdminPage({
                     disabled={working}
                     onClick={() => void deleteQuiz(quiz)}
                   >
-                    Видалити
+                    Архівувати
                   </button>
                 </div>
               </div>

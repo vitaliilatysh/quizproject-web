@@ -18,7 +18,7 @@ class ProductionWorkflowTest(unittest.TestCase):
         self.assertIn("--repo \"${GITHUB_REPOSITORY}\" --branch main", gate)
         self.assertIn('--sha "${IMAGE_SHA}" --sha "${DEPLOY_SHA}"', gate)
         self.assertEqual(["ci.yml","sonarqube.yml","container.yml","e2e.yml"], re.findall(r"--workflow (\S+)", gate))
-        self.assertIn("  actions: read\n", workflow)
+        self.assertIn("      actions: write\n", workflow)
         self.assertLess(workflow.index("Verify the image signature"), workflow.index(gate))
         self.assertLess(workflow.index(gate), workflow.index("Deploy the verified image over SSH"))
 

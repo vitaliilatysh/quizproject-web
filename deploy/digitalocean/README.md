@@ -5,7 +5,7 @@ Deploy the backend first: it creates the external `quizproject-<environment>`
 network and the internal `quiz-api` endpoint. Caddy routes `/api/*` to that API,
 serves nginx on the same origin and manages HTTPS once a domain is configured.
 
-Follow the shared [server and GitHub setup guide](https://github.com/vitaliilatysh/quizproject/blob/master/docs/digitalocean-deployment.md).
+Follow the shared [server and GitHub setup guide](https://github.com/vitaliilatysh/quizproject/blob/main/docs/digitalocean-deployment.md).
 Both repositories require the same environment variables and SSH secrets.
 The backend's `prepare-env.py` creates both server-side `.env` files together.
 

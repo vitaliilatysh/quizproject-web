@@ -1,46 +1,40 @@
-# Companion to e2e.yml, not a replacement for it.
-#
-# e2e.yml builds the backend from quizproject@master and is the gate on every
-# web pull request: it stays on sources so a backend change and the web change
-# that depends on it can land together without the web PR failing on an image
-# that has not been published yet.
-#
-# This workflow answers a different question: does the artifact that actually
-# ships still work with this frontend? It pulls the published image, verifies
-# the cosign signature the backend delivery workflow produced, and runs the
-# same Playwright suite against it — the production JRE, the non-root user and
-# the read-only root filesystem included, none of which `java -jar` on the
-# runner exercises.
-#
-# It runs on a schedule rather than on push because a failure here means the
-# published image and the frontend have drifted apart, which is not a reason to
-# block a web pull request. To have it fire the moment the backend publishes
-# instead, the backend's publish job would need to send a repository_dispatch,
-# which requires a PAT with `contents: write` on this repository stored as a
-# secret over there. Deliberately not set up here — it trades a stored
-# long-lived credential for a few hours of latency.
+# Source-built E2E remains the PR contract check. This companion also runs
+# in parallel on main and records the exact frontend SHA / signed API digest.
+# Production reuses that result or dispatches this workflow for the running API.
 name: E2E against published API image
 
 on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/e2e-published-image.yml
+      - .github/scripts/*compatibility*
+      - deploy/digitalocean/**
   schedule:
     # 03:00 UTC daily, after any working-day merges have published.
     - cron: '0 3 * * *'
   workflow_dispatch:
     inputs:
       image_ref:
-        description: 'Backend image tag or digest to test (default: master)'
+        description: 'Backend image tag or digest to test (default: main)'
         required: false
-        default: master
+        default: main
+      frontend_sha:
+        description: 'Frontend source SHA to test (default: selected ref)'
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: e2e-published-${{ github.workflow }}-${{ github.ref }}
+  group: e2e-published-${{ github.ref }}-${{ github.event_name }}-${{ inputs.frontend_sha || github.sha }}-${{ inputs.image_ref || 'main' }}
   cancel-in-progress: true
 
 env:
   BACKEND_IMAGE: ghcr.io/vitaliilatysh/quizproject
+  FRONTEND_SHA: ${{ inputs.frontend_sha || github.sha }}
 
 jobs:
   playwright:
@@ -72,11 +66,21 @@ jobs:
           --health-retries=20
 
     steps:
+      - name: Validate the frontend revision
+        shell: bash
+        run: '[[ "$FRONTEND_SHA" =~ ^[0-9a-f]{40}$ ]]'
+
       - name: Check out frontend
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.FRONTEND_SHA }}
+
+      - name: Confirm the tested source revision
+        shell: bash
+        run: 'test "$(git rev-parse HEAD)" = "$FRONTEND_SHA"'
 
       - name: Set up Node.js 24
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
@@ -98,8 +102,9 @@ jobs:
       - name: Pull the published image and resolve its digest
         shell: bash
         env:
-          IMAGE_REF: ${{ github.event.inputs.image_ref || 'master' }}
+          IMAGE_REF: ${{ inputs.image_ref || 'main' }}
         run: |
+          [[ "$IMAGE_REF" =~ ^sha256:[0-9a-f]{64}$ || "$IMAGE_REF" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]
           case "${IMAGE_REF}" in
             sha256:*) IMAGE="${BACKEND_IMAGE}@${IMAGE_REF}" ;;
             *)        IMAGE="${BACKEND_IMAGE}:${IMAGE_REF}" ;;
@@ -114,7 +119,7 @@ jobs:
           DIGESTS="$(docker inspect \
             --format '{{range .RepoDigests}}{{println .}}{{end}}' "${IMAGE}")"
           DIGEST_REF="$(grep -m 1 "^${BACKEND_IMAGE}@" <<<"${DIGESTS}")"
-          test -n "${DIGEST_REF}"
+          [[ "$DIGEST_REF" =~ ^ghcr.io/vitaliilatysh/quizproject@sha256:[0-9a-f]{64}$ ]]
           echo "Testing ${DIGEST_REF}"
           echo "DIGEST_REF=${DIGEST_REF}" >> "${GITHUB_ENV}"
 
@@ -127,8 +132,35 @@ jobs:
           cosign verify \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             --certificate-identity-regexp \
-              '^https://github.com/vitaliilatysh/quizproject/\.github/workflows/container\.yml@' \
+              '^https://github.com/vitaliilatysh/quizproject/\.github/workflows/container\.yml@refs/heads/(main|master)$' \
             "${DIGEST_REF}" > /dev/null
+
+      # Uploaded before browser execution so a failed attempt still identifies
+      # its pair. Only the final successful run can approve production.
+      - name: Record the compatibility pair
+        shell: bash
+        run: |
+          python3 - <<'PY_RECORD'
+          import json, os
+          from pathlib import Path
+          source = os.environ['FRONTEND_SHA']
+          image = os.environ['DIGEST_REF']
+          attempt = os.environ['GITHUB_RUN_ATTEMPT']
+          name = f"api-compatibility-{source}-{image.rsplit(':', 1)[1]}-{attempt}"
+          Path('api-compatibility.json').write_text(json.dumps({
+              'frontend_sha': source, 'backend_image': image,
+              'run_id': os.environ['GITHUB_RUN_ID'], 'run_attempt': attempt}) + '\n')
+          with open(os.environ['GITHUB_ENV'], 'a') as env:
+              env.write(f'COMPATIBILITY_NAME={name}\n')
+          PY_RECORD
+
+      - name: Upload the compatibility pair
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.COMPATIBILITY_NAME }}
+          path: api-compatibility.json
+          if-no-files-found: error
+          retention-days: 14
 
       # --network host lets the container reach the MySQL and Redis service
       # containers on 127.0.0.1 and exposes both the public API on 8081 and the
