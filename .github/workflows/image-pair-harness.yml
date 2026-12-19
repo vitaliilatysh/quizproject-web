@@ -4,7 +4,7 @@ on:
     paths:
       - .github/actions/verify-image-pair/**
       - .github/workflows/image-pair-harness.yml
-      - .github/scripts/test_image_pair.py
+      - .github/scripts/test_image_pair*.py
   push:
     branches: [main]
     paths:
