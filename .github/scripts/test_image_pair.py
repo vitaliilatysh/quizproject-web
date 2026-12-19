@@ -110,7 +110,8 @@ class ImagePairTest(unittest.TestCase):
     def test_action_uses_shipped_frontend_and_disables_vite(self):
         action = (ACTION / "action.yml").read_text()
         self.assertIn("ref: ${{ steps.pair.outputs.frontend_sha }}", action)
-        self.assertIn("const { webServer, ...config } = base", action)
+        bootstrap = (ACTION / "bootstrap.sh").read_text()
+        self.assertIn("const { webServer, ...config } = base", bootstrap)
         self.assertIn("npx playwright test --config=playwright.pair.config.ts", action)
         self.assertLess(action.index("Record the exact pair"), action.index("Run the full browser suite"))
         self.assertNotIn("secrets.", action)
