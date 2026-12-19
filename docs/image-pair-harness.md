@@ -11,6 +11,11 @@ frontend test suite. Vite is disabled: a same-origin proxy serves the unmodified
 frontend container and routes `/api/` to the candidate API, preserving the shipped
 Content Security Policy. MySQL and Redis are disposable test containers.
 
+After image verification, dependency/Chromium installation and fixture startup
+run concurrently. Both must succeed before Playwright starts; a failure waits for
+both processes to finish before the existing cleanup removes the containers.
+Fixture output remains live so credential masking works during startup.
+
 A backend candidate can be the checked release OCI archive: its index digest and
 linux/amd64 source label are verified before importing that platform. The
 publisher separately validates both release platforms. Alternatively a published
