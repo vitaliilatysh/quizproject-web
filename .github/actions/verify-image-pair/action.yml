@@ -79,28 +79,17 @@ runs:
         node-version: '24'
         cache: npm
         cache-dependency-path: .image-pair-client/package-lock.json
-    - name: Install the image revision's browser tests
+    - name: Install browser tests and start isolated image fixtures
       if: steps.pair.outputs.reused != 'true'
       shell: bash
       working-directory: .image-pair-client
-      run: |
-        npm ci
-        npx playwright install --with-deps chromium
-        cat > playwright.pair.config.ts <<'CONFIG'
-        import { defineConfig } from '@playwright/test';
-        import base from './playwright.config';
-        const { webServer, ...config } = base;
-        export default defineConfig(config);
-        CONFIG
-    - name: Start isolated image fixtures
-      if: steps.pair.outputs.reused != 'true'
-      shell: bash
       env:
+        PAIR_BOOTSTRAP: ${{ github.action_path }}/bootstrap.sh
         PAIR_FIXTURE: ${{ github.action_path }}/fixtures.sh
         PAIR_BACKEND: ${{ steps.pair.outputs.backend_image }}
         PAIR_FRONTEND: ${{ steps.pair.outputs.frontend_image }}
         PAIR_ARCHIVE_ID: ${{ inputs.backend-artifact-id }}
-      run: bash "$PAIR_FIXTURE" start
+      run: bash "$PAIR_BOOTSTRAP"
     - name: Run the full browser suite against both images
       if: steps.pair.outputs.reused != 'true'
       shell: bash
