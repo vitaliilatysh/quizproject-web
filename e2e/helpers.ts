@@ -41,7 +41,7 @@ export async function submitAndExpectApiResponse(
   button: Locator,
   path: string,
   expectedStatus: number,
-  method: "POST" | "PUT" = "POST"
+  method: "POST" | "PUT" | "PATCH" | "DELETE" = "POST"
 ): Promise<Response> {
   const [response] = await Promise.all([
     page.waitForResponse(
