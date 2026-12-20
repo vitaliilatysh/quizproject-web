@@ -85,7 +85,7 @@ test("an administrator moves between real result pages and sees each API page in
   await expect(page).toHaveURL(url => url.hash === "#/");
   await login(page, username, password);
   const panel = page.locator("section.admin-card").filter({
-    has: page.getByRole("heading", { name: "Результати", exact: true })
+    has: page.getByRole("heading", { name: "Усі результати", exact: true })
   });
 
   async function loadPage(number: number, navigate: () => Promise<unknown>): Promise<AdminResult[]> {
