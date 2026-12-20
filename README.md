@@ -151,7 +151,7 @@ npm run typecheck
 
 ### Playwright
 
-Наразі **24 сценарії в 11 spec-файлах** перевіряють React ↔ Spring Boot ↔ MySQL ↔ Redis:
+Наразі **32 сценарії у 14 spec-файлах** перевіряють React ↔ Spring Boot ↔ MySQL ↔ Redis:
 
 - реєстрацію, профіль, зміну пароля, refresh і повернення до спроби після нового входу;
 - завершення тесту, збережений результат та історію;
@@ -159,7 +159,10 @@ npm run typecheck
 - дедлайн, поправку на час сервера, відновлення після помилок і подвійний клік;
 - ізоляцію даних між акаунтами та між адресами API;
 - серверний пошук і фільтри, перегони запитів каталогу, підсумки головної сторінки;
-- адміністративні CRUD, пагінацію й фільтр результатів за датою.
+- адміністративні CRUD, пагінацію й фільтр результатів за датою;
+- відмову доступу до адмінки гостю та студенту, HTTP 401/403 і збереження чинної сесії;
+- помилки реєстрації, входу й зміни пароля та виправлення даних у тій самій формі;
+- переходи результатів студента й адміністратора між реальними сторінками, межі pager і незмінні підсумки студента.
 
 Для локального прогону потрібні окремі тестові MySQL/Redis, запущений API
 із застосованими Flyway-міграціями та користувач із роллю `ADMIN`.
@@ -204,7 +207,7 @@ Playwright сам запускає локальний Vite; поза CI може
 | [CI](.github/workflows/ci.yml) | PR, push у `main`, вручну; щодня 06:31 UTC | повна перевірка frontend, контракту й вразливостей production-залежностей; щоденний запуск перевіряє контракт з backend `main` і вразливості |
 | [SonarQube analysis](.github/workflows/sonarqube.yml) | PR, push у `main`, вручну | LCOV, SonarCloud і блокувальний quality gate |
 | [Full-stack E2E](.github/workflows/e2e.yml) | PR, push у `main`, вручну | Playwright проти backend із джерел, MySQL і Redis |
-| [E2E against published API image](.github/workflows/e2e-published-image.yml) | push у `main`, PR зі змінами перевірки/деплою, щодня 03:00 UTC, вручну | Playwright проти підписаного незмінного образу API; результат прив’язаний до SHA фронту та digest API |
+| [E2E against published API image](.github/workflows/e2e-published-image.yml) | push у `main`, PR зі змінами E2E/перевірки/деплою, щодня 03:00 UTC, вручну | Playwright проти підписаного незмінного образу API; результат прив’язаний до SHA фронту та digest API |
 | [Container delivery](.github/workflows/container.yml) | PR, push у `main`, вручну | Docker/Compose smoke-тести; публікація, SBOM/provenance і cosign |
 | [Dependabot auto-merge](.github/workflows/dependabot-auto-merge.yml) | Dependabot PR | вмикає рідний auto-merge GitHub для patch/minor-оновлень |
 | [Deploy to DigitalOcean](.github/workflows/deploy-digitalocean.yml) | автоматично після delivery з `main`; вручну для rollback | release gates, перевірка підпису та rollout за digest |

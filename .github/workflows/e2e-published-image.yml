@@ -8,6 +8,8 @@ on:
     branches: [main]
   pull_request:
     paths:
+      - e2e/**
+      - playwright.config.ts
       - .github/workflows/e2e-published-image.yml
       - .github/scripts/*compatibility*
       - deploy/digitalocean/**
