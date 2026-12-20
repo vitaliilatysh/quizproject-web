@@ -64,7 +64,11 @@ export const test = base.extend<{ timedQuiz: CreateTimedQuiz }>({
         // attempt history stay in the disposable test database.
         const headers = await administrate(request);
         for (const id of quizzes) {
-          expect((await request.delete(`${API}/api/v1/admin/quizzes/${id}`, { headers })).ok()).toBe(true);
+          // A role-interaction test may already have archived its owned quiz through the UI.
+          // Cleanup accepts that absence; every other failure remains an error.
+          expect([204, 404]).toContain(
+            (await request.delete(`${API}/api/v1/admin/quizzes/${id}`, { headers })).status()
+          );
         }
         for (const id of unusedSubjects) {
           expect((await request.delete(`${API}/api/v1/admin/subjects/${id}`, { headers })).ok()).toBe(true);
