@@ -26,11 +26,14 @@ export function Layout({ route, session, onLogout, toasts, children }: Readonly<
   return (
     <>
       <header className="site-header">
-        <a className="brand" href="#/" aria-label="Quiz Project — головна">
+        {/* The name is the visible text plus a hidden hint, not an aria-label:
+            WCAG 2.5.3 wants what a speech user reads on screen to be the name. */}
+        <a className="brand" href="#/">
           <span className="brand-mark" aria-hidden="true">
             <span>Q</span>
           </span>
           <span>Quiz Project</span>
+          <span className="sr-only"> — головна</span>
         </a>
         <nav className="main-nav" aria-label="Основна навігація">
           <a className={activeRoute("home", route)} href="#/">

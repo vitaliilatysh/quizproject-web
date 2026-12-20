@@ -458,6 +458,7 @@ export function AdminPage({
           action={
             <select
               className="admin-quiz-select"
+              aria-label="Тест, запитання якого редагуються"
               value={selectedQuizId}
               onChange={event => {
                 setSelectedQuizId(event.target.value);
