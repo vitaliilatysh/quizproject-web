@@ -66,7 +66,13 @@ for (const transition of ["logout", "direct login"] as const) {
     await expect(page.locator(".admin-card, .admin-table__row, .admin-stats")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Створити тест", exact: true })).toHaveCount(0);
     await expect(page.getByTitle("Відкрити профіль")).toContainText(username);
+    const personalResults = page.waitForResponse(
+      candidate => new URL(candidate.url()).pathname === "/api/v1/results/me"
+    );
     await page.goto("/#/results");
+    const personal = await personalResults;
+    expect(personal.status()).toBe(200);
+    expect(await personal.json()).toEqual([]);
     await expect(page.getByRole("heading", { name: "Історія ще порожня" })).toBeVisible();
     await expect(page.locator(".result-summary strong")).toHaveText(["0", "0%", "0%"]);
     expect(documentLoads).toBe(0);

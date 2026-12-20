@@ -48,12 +48,25 @@ for (const target of ["profile", "results", "attempt"] as const) {
         401
       );
 
+    const granted = page.waitForResponse(candidate => new URL(candidate.url()).pathname === apiPath);
+    const totals =
+      target === "results"
+        ? page.waitForResponse(
+            candidate => new URL(candidate.url()).pathname === "/api/v1/results/me/summary"
+          )
+        : null;
     await login(page, username, password, hash);
+    const response = await granted;
+    expect(response.status()).toBe(200);
     await expect(page.getByTitle("Відкрити профіль")).toContainText(username);
     if (target === "profile") {
       await expect(page.getByRole("heading", { name: "Endtoend Student" })).toBeVisible();
       await expect(page.getByText(`@${username}`, { exact: true })).toBeVisible();
     } else if (target === "results") {
+      expect(await response.json()).toEqual([]);
+      const summary = await totals!;
+      expect(summary.status()).toBe(200);
+      expect(await summary.json()).toEqual({ totalAttempts: 0, averageScore: 0, bestScore: 0 });
       await expect(page.getByRole("heading", { name: "Історія ще порожня" })).toBeVisible();
       await expect(page.locator(".result-summary strong")).toHaveText(["0", "0%", "0%"]);
     } else {
