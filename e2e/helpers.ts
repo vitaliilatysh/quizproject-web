@@ -1,5 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { expect, type Locator, type Page, type Response, type TestInfo } from "@playwright/test";
+import {
+  expect,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+  type Response,
+  type TestInfo
+} from "@playwright/test";
+import type { TokenResponse } from "../src/types.js";
 
 export const BASELINE_QUIZ_NAME = process.env["E2E_QUIZ_NAME"] ?? "";
 export const BASELINE_QUIZ_ID = Number(process.env["E2E_QUIZ_ID"]);
@@ -12,6 +20,20 @@ export function uniqueUsername(testInfo: TestInfo, prefix: string): string {
   // Keep the random suffix and retry intact within the API's 15-character limit.
   const suffix = uniqueSuffix(testInfo);
   return `${prefix.slice(0, 15 - suffix.length)}${suffix}`;
+}
+
+/** Seed a private account without authenticating the browser that will exercise its route guards. */
+export async function registerViaApi(
+  request: APIRequestContext,
+  apiUrl: string,
+  username: string,
+  password: string
+): Promise<TokenResponse> {
+  const response = await request.post(`${apiUrl}/api/v1/auth/register`, {
+    data: { username, password, firstName: "Endtoend", lastName: "Student" }
+  });
+  expect(response.status()).toBe(201);
+  return (await response.json()) as TokenResponse;
 }
 
 export async function submitAndExpectApiResponse(
