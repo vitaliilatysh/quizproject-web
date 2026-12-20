@@ -221,14 +221,25 @@ export async function settle(times = 3): Promise<void> {
  * number would be a magic one that is wrong in both directions — too small for
  * the first, wasteful for the rest — so this waits on the condition the test
  * actually cares about and says so when it never holds.
+ *
+ * The bound is elapsed time, not a count of rounds. A dynamic import resolves
+ * on file I/O, not on a number of turns of the event loop: with the CPU busy
+ * (coverage, parallel test files, a shared CI runner) it took 27–33 rounds
+ * where 25 used to be enough. A satisfied condition still returns on the first
+ * round it holds, so the bound only decides how long a genuine failure takes to
+ * be reported.
  */
-export async function settleUntil(ready: () => boolean, { rounds = 25 } = {}): Promise<void> {
-  for (let index = 0; index < rounds; index += 1) {
-    if (ready()) return;
+export async function settleUntil(ready: () => boolean, { timeoutMs = 5000 } = {}): Promise<void> {
+  const deadline = performance.now() + timeoutMs;
+  let rounds = 0;
+  while (!ready()) {
+    if (performance.now() > deadline) {
+      throw new Error(
+        `The expected state never arrived within ${timeoutMs} ms (${rounds} rounds of settle())`
+      );
+    }
     await settle(1);
-  }
-  if (!ready()) {
-    throw new Error(`The expected state never arrived after ${rounds} rounds of settle()`);
+    rounds += 1;
   }
 }
 

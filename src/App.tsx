@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LoadingPage } from "./components/loading-page.js";
 import { pageTitle, useRoute } from "./app/navigation.js";
 import { useToasts } from "./app/use-toasts.js";
@@ -134,7 +134,12 @@ export default function App() {
 
   // A token refresh keeps the same owner. A genuinely different login drops
   // every account-bound cache, including answers persisted outside React.
-  useEffect(() => {
+  // A layout effect, so the handover always precedes the features' passive load
+  // effects of the same commit. As a passive effect declared after them, a
+  // sign-in that rendered together with a protected route let a loader start
+  // first; the reset then discarded its response and, with no dependency left
+  // changed, nothing asked again.
+  useLayoutEffect(() => {
     if (accountName === null) {
       resetProtectedData();
       return;

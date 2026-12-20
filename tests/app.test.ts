@@ -1047,6 +1047,48 @@ test("a handover drops the failure the previous reader was looking at", async ()
   assert.match(view.text(), /Java/);
 });
 
+// The handover ran as a passive effect declared after the features' load
+// effects. When the sign-in and the move to a protected page landed in one
+// render, the results effect started the incoming reader's request first, the
+// handover then reset it, and the loading flag went true -> false inside one
+// batch. No dependency changed, so nothing asked again, and the stale-generation
+// response was discarded: an empty history until the tab was reloaded. Both
+// updates are forced into one render here; under CPU load they met by chance.
+test("a sign-in that lands on the results page in the same render still loads them", async () => {
+  const api = stubApi({
+    ...CATALOGUE,
+    "POST /api/v1/auth/logout": { body: {} },
+    "POST /api/v1/auth/login": (call: { body: unknown }) => {
+      // The route changes before the session does, in the same task.
+      window.location.hash = "#/results";
+      window.dispatchEvent(new window.HashChangeEvent("hashchange"));
+      return loginResponse(String((call.body as { username: string }).username));
+    },
+    "GET /api/v1/results/me": {
+      body: [{ attemptId: 5, quizId: 1, quizName: "Java", score: 80, completedAt: "2026-01-01T00:00:00Z" }]
+    },
+    "GET /api/v1/results/me/summary": { body: { totalAttempts: 1, averageScore: 80, bestScore: 80 } }
+  });
+
+  seedSession("olena");
+  const view = render(App);
+  await settle();
+  click(view.findAll("button").find(button => button.textContent === "Вийти"));
+  await settle();
+  goTo("#/login");
+  await settleUntil(() => view.query("input[name=username]") !== null);
+  await signIn(view, "borys");
+  await settleUntil(() => view.findAll(".result-row").some(row => row.textContent?.includes("Java")));
+
+  assert.equal(view.query(".account-name")?.textContent, "borys");
+  assert.equal(api.countOf("GET /api/v1/results/me"), 1, "borys's results were asked for more than once");
+  assert.notEqual(
+    api.lastOf("GET /api/v1/results/me")?.authorization ?? null,
+    api.lastOf("POST /api/v1/auth/logout")?.authorization ?? null,
+    "borys's results were asked for with olena's credentials"
+  );
+});
+
 // The in-flight guards are refs, so reset() does not clear them by clearing
 // state — and it used to leave them holding the outgoing reader's attempt id.
 // The incoming reader's load then returned at the guard without asking for
