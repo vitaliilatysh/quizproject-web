@@ -1,34 +1,12 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { authenticatedApi, BASELINE_QUIZ_ID, login, register, uniqueUsername } from "./helpers.js";
+import { expect, test } from "@playwright/test";
+import { login } from "./helpers.js";
+import { seedResultHistory } from "./attempt-helpers.js";
 import type { AdminResult, Result } from "../src/types.js";
-
-async function seedHistory(page: Page, testInfo: TestInfo): Promise<number[]> {
-  await register(page, uniqueUsername(testInfo, "pages"), "PaginationPass123!");
-  const created: number[] = [];
-  // One private reader owns exactly one row more than a page. Other tests may
-  // add results concurrently without changing this reader's pagination.
-  for (let index = 0; index < 21; index += 1) {
-    let session = await authenticatedApi(page);
-    const started = await page.request.post(`${session.apiUrl}/api/v1/quizzes/${BASELINE_QUIZ_ID}/attempts`, {
-      headers: session.headers
-    });
-    expect(started.status()).toBe(201);
-    const { attemptId } = (await started.json()) as { attemptId: number };
-    session = await authenticatedApi(page);
-    const completed = await page.request.post(`${session.apiUrl}/api/v1/attempts/${attemptId}/complete`, {
-      headers: session.headers,
-      data: { answerIds: [] }
-    });
-    expect(completed.status()).toBe(200);
-    created.push(attemptId);
-  }
-  return created;
-}
 
 test("result history navigates real pages and keeps totals independent of the visible rows", async ({
   page
 }, testInfo) => {
-  const created = await seedHistory(page, testInfo);
+  const created = (await seedResultHistory(page, testInfo)).map(row => row.attemptId);
 
   async function loadPage(number: number, navigate: () => Promise<unknown>): Promise<Result[]> {
     const response = page.waitForResponse(candidate => {
@@ -80,7 +58,7 @@ test("an administrator moves between real result pages and sees each API page in
   const username = process.env["E2E_ADMIN_USERNAME"] ?? "";
   const password = process.env["E2E_ADMIN_PASSWORD"] ?? "";
   test.skip(!username || !password, "E2E administrator credentials are required");
-  await seedHistory(page, testInfo);
+  await seedResultHistory(page, testInfo);
   await page.getByRole("button", { name: "Вийти", exact: true }).click();
   await expect(page).toHaveURL(url => url.hash === "#/");
   await login(page, username, password);
