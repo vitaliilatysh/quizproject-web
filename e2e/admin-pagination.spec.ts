@@ -6,12 +6,9 @@ const ADMIN_PASSWORD = process.env["E2E_ADMIN_PASSWORD"] ?? "";
 
 const PAGE_HEADERS = ["x-page-number", "x-page-size", "x-total-count", "x-total-pages"];
 
-// Deliberately asserts the request/response contract rather than clicking to a
-// second page. Reaching page two needs more than PAGE_SIZE rows, and seeding 21
-// users per run would be slow and would leave permanent fixtures behind. What
-// can break silently here is the contract itself: the client forgetting to send
-// page/size, or the backend dropping the headers from Access-Control-Expose-
-// Headers, which makes them invisible to the browser while curl still sees them.
+// Pins the first-page request/header contract. Real next/back traversal and
+// boundary controls are covered by admin-users-pagination.spec.ts and
+// results-pagination.spec.ts with enough private fixtures to reach page two.
 test("admin collections are requested with paging and answer with page metadata", async ({ page }) => {
   test.skip(!ADMIN_USERNAME || !ADMIN_PASSWORD, "E2E administrator credentials are required");
 

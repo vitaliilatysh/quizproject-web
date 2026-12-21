@@ -1,4 +1,5 @@
 import { expect } from "@playwright/test";
+import { adminUserRow } from "./admin-helpers.js";
 import { authenticatedApi, login, register, submitAndExpectApiResponse, uniqueUsername } from "./helpers.js";
 import { test } from "./role-fixtures.js";
 import type { AdminUser } from "../src/types.js";
@@ -7,7 +8,7 @@ test("blocking ends a student's session and activation requires a fresh login", 
   page,
   administrator
 }, testInfo) => {
-  // Sort this private reader ahead of the suite's other accounts in the users panel.
+  // Only this private account is changed; it may be on any users page.
   const username = uniqueUsername(testInfo, "aaaa");
   const password = "BlockedReader123!";
   await register(page, username, password);
@@ -25,11 +26,7 @@ test("blocking ends a student's session and activation requires a fresh login", 
   );
 
   await administrator.goto("/#/admin");
-  const users = administrator.locator("section.admin-card").filter({
-    has: administrator.getByRole("heading", { name: "Користувачі", exact: true })
-  });
-  const reader = users.locator(".admin-table__row").filter({ hasText: username });
-  await expect(reader).toBeVisible();
+  const reader = await adminUserRow(administrator, username);
   const rejected = page.waitForResponse(candidate => {
     const path = new URL(candidate.url()).pathname;
     return candidate.status() === 401 && ["/api/v1/users/me", "/api/v1/auth/refresh"].includes(path);
