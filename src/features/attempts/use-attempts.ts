@@ -197,6 +197,30 @@ export function useAttempts({
     [api, settleCompleted]
   );
 
+  const reportFailure = useCallback(
+    async (
+      attemptId: number,
+      attempt: Attempt | undefined,
+      error: unknown,
+      generation: number
+    ): Promise<void> => {
+      if (requestGeneration.current !== generation) return;
+      if (handleAuthError(error, `#/attempt/${attemptId}`)) return;
+      // Already completed, or too late to send again: either way an earlier
+      // submission may be the one that counted.
+      const refused = error instanceof ApiError && error.status === 409;
+      if (refused || (attempt && hasExpired(attempt.expiresAt))) {
+        if (await recoverCompletion(attemptId, generation)) return;
+        if (requestGeneration.current !== generation) return;
+      }
+      toast(friendlyError(error), "error");
+      if (isTransient(error)) {
+        setFailures(current => ({ ...current, [attemptId]: (current[attemptId] ?? 0) + 1 }));
+      }
+    },
+    [handleAuthError, recoverCompletion, toast]
+  );
+
   const complete = useCallback(
     async (attemptId: number, { confirm = true } = {}): Promise<void> => {
       const attempt = attempts[attemptId];
@@ -224,19 +248,7 @@ export function useAttempts({
         setCompletions(current => ({ ...current, [attemptId]: result }));
         settleCompleted(attemptId);
       } catch (error) {
-        if (requestGeneration.current !== generation) return;
-        if (handleAuthError(error, `#/attempt/${attemptId}`)) return;
-        // Already completed, or too late to send again: either way an earlier
-        // submission may be the one that counted.
-        const refused = error instanceof ApiError && error.status === 409;
-        if (refused || (attempt && hasExpired(attempt.expiresAt))) {
-          if (await recoverCompletion(attemptId, generation)) return;
-          if (requestGeneration.current !== generation) return;
-        }
-        toast(friendlyError(error), "error");
-        if (isTransient(error)) {
-          setFailures(current => ({ ...current, [attemptId]: (current[attemptId] ?? 0) + 1 }));
-        }
+        await reportFailure(attemptId, attempt, error, generation);
       } finally {
         if (requestGeneration.current === generation) {
           completionRequests.current.delete(attemptId);
@@ -244,7 +256,7 @@ export function useAttempts({
         }
       }
     },
-    [api, attempts, handleAuthError, recoverCompletion, selections, setActionBusy, settleCompleted, toast]
+    [api, attempts, reportFailure, selections, setActionBusy, settleCompleted]
   );
 
   const routedAttemptId = route.name === "attempt" ? Number(route.params[0]) : null;
