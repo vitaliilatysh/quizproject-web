@@ -8,7 +8,7 @@ import {
   type RefObject,
   type SetStateAction
 } from "react";
-import type { CatalogueApi } from "../../api.js";
+import { ApiError, type CatalogueApi } from "../../api.js";
 import { friendlyError } from "../../app/errors.js";
 import { navigate } from "../../app/navigation.js";
 import {
@@ -22,6 +22,10 @@ import {
 } from "../../session.js";
 import type { Attempt, AttemptCompletion } from "../../types.js";
 import { autoSubmitDelay, hasExpired, type Route } from "../../utils.js";
+
+// Long enough not to hammer an API that is struggling, short enough for more
+// than one try inside the three seconds automatic submission starts early.
+const SUBMIT_RETRY_MS = 1_000;
 
 const EMPTY_SELECTION: ReadonlySet<number> = new Set<number>();
 type HandleAuthError = (error: unknown, returnTo: string) => boolean;
@@ -37,6 +41,11 @@ interface AttemptsOptions {
   setActionBusy: Dispatch<SetStateAction<string>>;
   toast: ToastMessage;
   onCompletion: () => void;
+}
+
+/** Worth sending again unchanged: no answer at all, or the API's own trouble. */
+function isTransient(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 0 || error.status === 429 || error.status >= 500);
 }
 
 export function useAttempts({
@@ -55,6 +64,9 @@ export function useAttempts({
   const [errors, setErrors] = useState<Record<number, string>>({});
   const [selections, setSelections] = useState<Record<number, Set<number>>>({});
   const [completions, setCompletions] = useState<Record<number, AttemptCompletion>>({});
+  // Submissions that failed in this visit. Counted rather than flagged, so that
+  // each failure schedules the next automatic try.
+  const [failures, setFailures] = useState<Record<number, number>>({});
   const requests = useRef(new Set<number>());
   const completionRequests = useRef(new Set<number>());
   const requestGeneration = useRef(0);
@@ -153,6 +165,62 @@ export function useAttempts({
     for (const [attemptId, answers] of Object.entries(selections)) writeAnswers(attemptId, answers);
   }, [selections]);
 
+  const settleCompleted = useCallback(
+    (attemptId: number): void => {
+      onCompletion();
+      clearAnswers(attemptId);
+      setSelections(current => {
+        const next = { ...current };
+        delete next[attemptId];
+        return next;
+      });
+      toast("Тест завершено. Результат збережено.");
+    },
+    [onCompletion, toast]
+  );
+
+  // A submission can be saved while its response is lost on the way back. Only
+  // the API knows, so it is asked before the reader is told the attempt failed.
+  // Not being able to ask is not an answer: the caller keeps its own error.
+  const recoverCompletion = useCallback(
+    async (attemptId: number, generation: number): Promise<boolean> => {
+      try {
+        const attempt = await api.attempt(attemptId);
+        if (requestGeneration.current !== generation || !attempt.completed) return false;
+        setAttempts(current => ({ ...current, [attemptId]: attempt }));
+        settleCompleted(attemptId);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [api, settleCompleted]
+  );
+
+  const reportFailure = useCallback(
+    async (
+      attemptId: number,
+      attempt: Attempt | undefined,
+      error: unknown,
+      generation: number
+    ): Promise<void> => {
+      if (requestGeneration.current !== generation) return;
+      if (handleAuthError(error, `#/attempt/${attemptId}`)) return;
+      // Already completed, or too late to send again: either way an earlier
+      // submission may be the one that counted.
+      const refused = error instanceof ApiError && error.status === 409;
+      if (refused || (attempt && hasExpired(attempt.expiresAt))) {
+        if (await recoverCompletion(attemptId, generation)) return;
+        if (requestGeneration.current !== generation) return;
+      }
+      toast(friendlyError(error), "error");
+      if (isTransient(error)) {
+        setFailures(current => ({ ...current, [attemptId]: (current[attemptId] ?? 0) + 1 }));
+      }
+    },
+    [handleAuthError, recoverCompletion, toast]
+  );
+
   const complete = useCallback(
     async (attemptId: number, { confirm = true } = {}): Promise<void> => {
       const attempt = attempts[attemptId];
@@ -178,17 +246,9 @@ export function useAttempts({
         const result = await api.completeAttempt(attemptId, [...selected]);
         if (requestGeneration.current !== generation) return;
         setCompletions(current => ({ ...current, [attemptId]: result }));
-        onCompletion();
-        clearAnswers(attemptId);
-        setSelections(current => {
-          const next = { ...current };
-          delete next[attemptId];
-          return next;
-        });
-        toast("Тест завершено. Результат збережено.");
+        settleCompleted(attemptId);
       } catch (error) {
-        if (requestGeneration.current !== generation) return;
-        if (!handleAuthError(error, `#/attempt/${attemptId}`)) toast(friendlyError(error), "error");
+        await reportFailure(attemptId, attempt, error, generation);
       } finally {
         if (requestGeneration.current === generation) {
           completionRequests.current.delete(attemptId);
@@ -196,7 +256,7 @@ export function useAttempts({
         }
       }
     },
-    [api, attempts, handleAuthError, onCompletion, selections, setActionBusy, toast]
+    [api, attempts, reportFailure, selections, setActionBusy, settleCompleted]
   );
 
   const routedAttemptId = route.name === "attempt" ? Number(route.params[0]) : null;
@@ -233,9 +293,16 @@ export function useAttempts({
     if (!attempt || attempt.completed || completions[attemptId]) return undefined;
     const delay = autoSubmitDelay(attempt.expiresAt);
     if (delay === null) return undefined;
-    const timer = window.setTimeout(() => void complete(attemptId, { confirm: false }), delay);
+    // After a failure inside the lead there is time for another try, but not for
+    // one straight away: the delay is zero by then, and a dead connection would
+    // be asked again as fast as it could refuse.
+    const wait = failures[attemptId] ? Math.max(delay, SUBMIT_RETRY_MS) : delay;
+    const timer = window.setTimeout(() => {
+      if (hasExpired(attempt.expiresAt)) void recoverCompletion(attemptId, requestGeneration.current);
+      else void complete(attemptId, { confirm: false });
+    }, wait);
     return () => window.clearTimeout(timer);
-  }, [attempts, complete, completions, route]);
+  }, [attempts, complete, completions, failures, recoverCompletion, route]);
 
   const selection = useMemo((): ReadonlySet<number> => {
     if (route.name !== "attempt") return EMPTY_SELECTION;
@@ -269,6 +336,7 @@ export function useAttempts({
     setErrors({});
     setSelections({});
     setCompletions({});
+    setFailures({});
     clearStoredAnswers();
   }, [cancelPending]);
 
