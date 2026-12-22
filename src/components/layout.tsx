@@ -25,8 +25,20 @@ export interface LayoutProps {
 export function Layout({ route, session, onLogout, toasts, children }: Readonly<LayoutProps>) {
   return (
     <>
+      {/* The router owns the hash, so following "#main" would open a page of
+          that name. The link moves focus itself and leaves the address alone. */}
+      <a
+        className="skip-link"
+        href="#main"
+        onClick={event => {
+          event.preventDefault();
+          document.getElementById("main")?.focus();
+        }}
+      >
+        Перейти до вмісту
+      </a>
       <header className="site-header">
-        <a className="brand" href="#/" aria-label="Quiz Project — головна">
+        <a className="brand" href="#/">
           <span className="brand-mark" aria-hidden="true">
             <span>Q</span>
           </span>

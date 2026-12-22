@@ -223,6 +223,32 @@ test("API errors capture the backend correlation ID for support diagnostics", as
   });
 });
 
+test("a refusal carries the wait the API asked for, when it is given in seconds", async () => {
+  for (const [header, expected] of [
+    ["37", 37],
+    ["0", null],
+    ["Tue, 22 Dec 2026 00:00:00 GMT", null],
+    [null, null]
+  ] as const) {
+    const api = new QuizApi({
+      baseUrl: "https://api.example.com",
+      fetchImpl: async () =>
+        new Response("{}", {
+          status: 429,
+          headers: {
+            "content-type": "application/json",
+            ...(header === null ? {} : { "Retry-After": header })
+          }
+        })
+    });
+    await assert.rejects(api.request("/test"), error => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.retryAfterSeconds, expected);
+      return true;
+    });
+  }
+});
+
 test("API errors leave the correlation ID unset when the backend does not send one", async () => {
   const api = new QuizApi({
     baseUrl: "https://api.example.com",

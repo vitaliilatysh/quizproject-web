@@ -308,6 +308,21 @@ test("a single page of results is not worth a pager", () => {
   assert.equal(view.query(".pager"), null);
 });
 
+test("the skip link moves focus to the content and leaves the address alone", () => {
+  const view = render(Layout, {
+    route: { name: "home", params: [] },
+    session: null,
+    onLogout: () => {},
+    toasts: [],
+    children: null
+  });
+  // "#main" is not a page: following it would have the router look for one.
+  const hash = window.location.hash;
+  click(view.find(".skip-link"));
+  assert.equal(document.activeElement?.id, "main");
+  assert.equal(window.location.hash, hash);
+});
+
 test("the header shows administration only to administrators", () => {
   const shell = (session: Session | null, route = { name: "home", params: [] as string[] }): LayoutProps => ({
     route,

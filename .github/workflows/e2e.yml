@@ -77,9 +77,9 @@ jobs:
         working-directory: frontend
         run: npm ci
 
-      - name: Install Chromium
+      - name: Install Chromium and WebKit
         working-directory: frontend
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium webkit
 
       # Do NOT add a `--write-locks` step here. The backend's committed lockfiles
       # are enforced while Gradle resolves, so packaging below fails if a
@@ -143,6 +143,8 @@ jobs:
 
       - name: Run full-stack browser tests
         working-directory: frontend
+        env:
+          E2E_WEBKIT: '1'
         run: npm run test:e2e
 
       # Thirty days rather than seven. The trace, the video and the page snapshot
