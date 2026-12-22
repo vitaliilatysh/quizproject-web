@@ -1,6 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const webBaseUrl = process.env["E2E_WEB_URL"] || "http://127.0.0.1:4173";
+// Opt-in, because it needs a browser that only e2e.yml installs. The published
+// image checks run this same config with Chromium alone.
+const withWebkit = process.env["E2E_WEBKIT"] === "1";
 const apiBaseUrl = process.env["E2E_API_URL"] || webBaseUrl;
 
 export default defineConfig({
@@ -41,6 +44,9 @@ export default defineConfig({
     {
       name: "chromium",
       use: { ...devices["Desktop Chrome"] }
-    }
+    },
+    ...(withWebkit
+      ? [{ name: "webkit", testMatch: "mobile-journey.spec.ts", use: { ...devices["Desktop Safari"] } }]
+      : [])
   ]
 });

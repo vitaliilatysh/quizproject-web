@@ -6,6 +6,7 @@ export interface ApiErrorOptions {
   code?: string;
   path?: string;
   correlationId?: string | null;
+  retryAfterSeconds?: number | null;
   cause?: unknown;
 }
 
@@ -15,16 +16,26 @@ export class ApiError extends Error {
   readonly code: string;
   readonly path: string;
   readonly correlationId: string | null;
+  /** How long a rate-limited caller was told to wait, when the API said. */
+  readonly retryAfterSeconds: number | null;
 
   constructor(
     message: string,
-    { status = 0, code = "NETWORK_ERROR", path = "", correlationId = null, cause }: ApiErrorOptions = {}
+    {
+      status = 0,
+      code = "NETWORK_ERROR",
+      path = "",
+      correlationId = null,
+      retryAfterSeconds = null,
+      cause
+    }: ApiErrorOptions = {}
   ) {
     super(message, { cause });
     this.status = status;
     this.code = code;
     this.path = path;
     this.correlationId = correlationId;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -138,6 +149,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+// Only the seconds form: it is the one this API sends. The header may also
+// carry a date, and that is treated as not having said.
+function readRetryAfter(headers: Headers): number | null {
+  const seconds = Number(headers.get("Retry-After"));
+  return Number.isInteger(seconds) && seconds > 0 ? seconds : null;
+}
+
 async function readResponse(response: Response, path: string): Promise<unknown> {
   const contentType = response.headers.get("content-type") ?? "";
   const payload: unknown = contentType.includes("application/json")
@@ -154,7 +172,8 @@ async function readResponse(response: Response, path: string): Promise<unknown> 
     status: response.status,
     code: typeof problem.error === "string" ? problem.error : "API_ERROR",
     path: typeof problem.path === "string" ? problem.path : path,
-    correlationId: response.headers.get("X-Correlation-ID")
+    correlationId: response.headers.get("X-Correlation-ID"),
+    retryAfterSeconds: readRetryAfter(response.headers)
   });
 }
 

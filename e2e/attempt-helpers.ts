@@ -1,4 +1,4 @@
-import { expect, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import {
   authenticatedApi,
   BASELINE_QUIZ_ID,
@@ -8,7 +8,11 @@ import {
 } from "./helpers.js";
 import type { Attempt, AttemptCompletion, Result } from "../src/types.js";
 
-export async function startAttempt(page: Page, quizName = BASELINE_QUIZ_NAME): Promise<Attempt> {
+export async function startAttempt(
+  page: Page,
+  quizName = BASELINE_QUIZ_NAME,
+  activate: (button: Locator) => Promise<void> = button => button.click()
+): Promise<Attempt> {
   const card = page.locator(".quiz-card").filter({ hasText: quizName });
   await expect(card).toBeVisible();
   const [response] = await Promise.all([
@@ -17,7 +21,7 @@ export async function startAttempt(page: Page, quizName = BASELINE_QUIZ_NAME): P
         /^\/api\/v1\/quizzes\/\d+\/attempts$/.test(new URL(candidate.url()).pathname) &&
         candidate.request().method() === "POST"
     ),
-    card.getByRole("button", { name: "Розпочати тест" }).click()
+    activate(card.getByRole("button", { name: "Розпочати тест" }))
   ]);
   expect(response.status()).toBe(201);
   const attempt = (await response.json()) as Attempt;

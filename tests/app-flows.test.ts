@@ -1074,6 +1074,17 @@ test("a failure is worded for the reader, with the code support will ask for", a
   const { friendlyError } = await import("../src/App.js");
   const { ApiError } = await import("../src/api.js");
 
+  // The API's own words for this are English, and carry no idea of when.
+  assert.equal(
+    friendlyError(
+      new ApiError("Rate limit exceeded", { status: 429, retryAfterSeconds: 37, correlationId: "abc" })
+    ),
+    "Забагато запитів. Спробуйте ще раз через 37 с."
+  );
+  assert.equal(
+    friendlyError(new ApiError("Rate limit exceeded", { status: 429 })),
+    "Забагато запитів. Спробуйте ще раз за хвилину."
+  );
   assert.equal(friendlyError(new Error("Сервер недоступний.")), "Сервер недоступний.");
 
   // The correlation id is the only thing that makes a 500 answerable by
