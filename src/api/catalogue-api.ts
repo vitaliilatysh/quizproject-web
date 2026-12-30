@@ -18,7 +18,7 @@ export class CatalogueApi {
   }
 
   async checkConnection(): Promise<void> {
-    await this.core.request<CatalogueSummary>("/api/v1/quizzes/summary");
+    await this.catalogueSummary();
   }
 
   /**
@@ -47,7 +47,7 @@ export class CatalogueApi {
       if (label) params.append("complexity", label);
     }
     withPaging(params, { page, size });
-    return this.core.requestPaged<Quiz>(`/api/v1/quizzes${queryOf(params)}`);
+    return this.core.requestPaged<Quiz>(`/api/v1/quizzes${queryOf(params)}`, { cache: "no-cache" });
   }
 
   /**
@@ -56,11 +56,12 @@ export class CatalogueApi {
    * X-Total-Count counts matching quizzes, not the subjects behind them.
    */
   catalogueSummary(): Promise<CatalogueSummary> {
-    return this.core.request<CatalogueSummary>("/api/v1/quizzes/summary");
+    // Revalidate even a fresh browser entry after a catalogue mutation.
+    return this.core.request<CatalogueSummary>("/api/v1/quizzes/summary", { cache: "no-cache" });
   }
 
   quiz(id: number | string): Promise<Quiz> {
-    return this.core.request<Quiz>(`/api/v1/quizzes/${Number(id)}`);
+    return this.core.request<Quiz>(`/api/v1/quizzes/${Number(id)}`, { cache: "no-cache" });
   }
 
   startAttempt(quizId: number | string): Promise<Attempt> {

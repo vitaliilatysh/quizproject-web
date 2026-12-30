@@ -14,6 +14,27 @@ const headersOf = (call: RecordedCall | undefined): Record<string, string | unde
   (call?.options.headers ?? {}) as Record<string, string | undefined>;
 
 const bodyOf = (call: RecordedCall | undefined): string => String(call?.options.body ?? "");
+
+test("public catalogue reads revalidate browser cache while protected reads use their default policy", async () => {
+  const calls: RecordedCall[] = [];
+  const api = new QuizApi({
+    baseUrl: "https://api.example.com",
+    getToken: () => "token",
+    fetchImpl: (url, options) => {
+      calls.push({ url, options });
+      return new Response("[]", { headers: { "content-type": "application/json" } });
+    }
+  });
+  await api.catalogue.quizzes();
+  await api.catalogue.catalogueSummary();
+  await api.catalogue.quiz(7);
+  assert.deepEqual(
+    calls.map(call => call.options.cache),
+    ["no-cache", "no-cache", "no-cache"]
+  );
+  await api.catalogue.results();
+  assert.equal(calls.at(-1)?.options.cache, undefined);
+});
 import { resetServerClock, serverClockOffset, serverNow } from "../src/clock.js";
 import { HOME_TEASER_SIZE } from "../src/utils.js";
 

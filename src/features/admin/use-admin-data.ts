@@ -33,6 +33,7 @@ interface AdminDataOptions {
   handleAuthError: HandleAuthError;
   setActionBusy: Dispatch<SetStateAction<string>>;
   toast: ToastMessage;
+  onCatalogueChange: () => void;
 }
 
 export function useAdminData({
@@ -43,14 +44,20 @@ export function useAdminData({
   activeAccount,
   handleAuthError,
   setActionBusy,
-  toast
+  toast,
+  onCatalogueChange
 }: AdminDataOptions) {
   const [data, setData] = useState<AdminData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [resultsError, setResultsError] = useState("");
   const [usersPage, setUsersPage] = useState(0);
   const [resultsPage, setResultsPage] = useState(0);
   const [resultRange, setResultRange] = useState<ResultRange>({ from: "", to: "" });
+  const resultsQuery = JSON.stringify([resultRange.from, resultRange.to, resultsPage]);
+  const currentResultsQuery = useRef(resultsQuery);
+  currentResultsQuery.current = resultsQuery;
+  const [loadedResultsQuery, setLoadedResultsQuery] = useState<string | null>(null);
   const requestInFlight = useRef(false);
   const requestGeneration = useRef(0);
   const sessionGeneration = useRef(0);
@@ -68,9 +75,8 @@ export function useAdminData({
   /**
    * Loads the panel, or only the parts a write can have changed.
    *
-   * With no argument it fetches all six collections and replaces what is on
-   * screen: opening the panel, retrying after a failure, turning a page,
-   * changing the result range. With a list it asks for those alone and merges
+   * With no argument it fetches the panel's collections. Result range/page
+   * changes fetch results alone; writes ask for their affected parts and merge
    * the answers in, which is what a mutation does. Every action used to cost the
    * whole fan-out — measured before this, one added subject cost six requests,
    * among them the users page and the date-filtered results query, neither of
@@ -88,9 +94,13 @@ export function useAdminData({
       const generation = requestGeneration.current;
       const whole = parts === undefined || dataRef.current === null;
       const wanted = whole ? new Set(ADMIN_PARTS) : new Set(parts);
+      const invalidRange = Boolean(
+        resultRange.from && resultRange.to && Date.parse(resultRange.from) > Date.parse(resultRange.to)
+      );
       requestInFlight.current = true;
       setLoading(true);
       setError("");
+      if (wanted.has("results")) setResultsError("");
       try {
         const [subjects, levels, quizzes, users, results] = await Promise.all([
           wanted.has("subjects") ? api.adminSubjects() : undefined,
@@ -99,16 +109,34 @@ export function useAdminData({
           whole ? api.adminLevels() : undefined,
           wanted.has("quizzes") ? api.adminQuizzes() : undefined,
           wanted.has("users") ? api.adminUsers({ page: usersPage, size: PAGE_SIZE }) : undefined,
-          wanted.has("results")
-            ? api.adminResults({
-                from: resultRange.from || undefined,
-                to: resultRange.to || undefined,
-                page: resultsPage,
-                size: PAGE_SIZE
-              })
+          wanted.has("results") && !invalidRange
+            ? api
+                .adminResults({
+                  from: resultRange.from || undefined,
+                  to: resultRange.to || undefined,
+                  page: resultsPage,
+                  size: PAGE_SIZE
+                })
+                .then(
+                  value => ({ value }),
+                  (reason: unknown) => ({ reason })
+                )
             : undefined
         ]);
         if (activeAccount.current !== requestedBy || requestGeneration.current !== generation) return;
+        if (results && "reason" in results && handleAuthError(results.reason, "#/admin")) return;
+        const acceptResults = wanted.has("results") && currentResultsQuery.current === resultsQuery;
+        const loadedResults = acceptResults && results && "value" in results ? results.value : undefined;
+        if (acceptResults) {
+          setLoadedResultsQuery(resultsQuery);
+          setResultsError(
+            invalidRange
+              ? "Дата «Від» має бути не пізніше дати «До»."
+              : results && "reason" in results
+                ? friendlyError(results.reason)
+                : ""
+          );
+        }
         const held = dataRef.current;
         setData({
           subjects: subjects ?? held?.subjects ?? [],
@@ -116,8 +144,8 @@ export function useAdminData({
           quizzes: quizzes ?? held?.quizzes ?? [],
           users: users ? users.items : (held?.users ?? []),
           usersPage: users ? users.page : (held?.usersPage ?? null),
-          results: results ? results.items : (held?.results ?? []),
-          resultsPage: results ? results.page : (held?.resultsPage ?? null)
+          results: loadedResults ? loadedResults.items : (held?.results ?? []),
+          resultsPage: loadedResults ? loadedResults.page : (held?.resultsPage ?? null)
         });
       } catch (reason) {
         if (activeAccount.current !== requestedBy || requestGeneration.current !== generation) return;
@@ -134,7 +162,17 @@ export function useAdminData({
         }
       }
     },
-    [activeAccount, api, handleAuthError, resultRange.from, resultRange.to, resultsPage, session, usersPage]
+    [
+      activeAccount,
+      api,
+      handleAuthError,
+      resultRange.from,
+      resultRange.to,
+      resultsPage,
+      resultsQuery,
+      session,
+      usersPage
+    ]
   );
 
   const invalidate = useCallback(() => {
@@ -144,11 +182,28 @@ export function useAdminData({
     setData(null);
     setLoading(false);
     setError("");
+    setResultsError("");
+    setLoadedResultsQuery(null);
   }, []);
 
   useEffect(() => {
     invalidate();
-  }, [invalidate, resultRange.from, resultRange.to, resultsPage, usersPage]);
+  }, [invalidate, usersPage]);
+
+  useEffect(() => {
+    // A range change while a mutation reloads must not discard that mutation's
+    // other collections. Finish it, reject its obsolete results, then read the
+    // newest range. A recorded error waits for an explicit retry or correction.
+    if (
+      routeName === "admin" &&
+      accessReady &&
+      data !== null &&
+      !loading &&
+      loadedResultsQuery !== resultsQuery
+    ) {
+      void load(["results"]);
+    }
+  }, [accessReady, data, load, loadedResultsQuery, loading, resultsQuery, routeName]);
 
   useEffect(() => {
     if (routeName !== "admin") return;
@@ -170,7 +225,9 @@ export function useAdminData({
         // The key already says which action ran, so it can say what the action
         // reaches. An unmapped key refetches the panel, which is the answer for
         // an action whose reach nobody has established yet.
-        await load(ADMIN_INVALIDATES[key] ?? ADMIN_PARTS);
+        const parts = ADMIN_INVALIDATES[key] ?? ADMIN_PARTS;
+        if (parts.includes("quizzes")) onCatalogueChange();
+        await load(parts);
         if (sessionGeneration.current !== generation) return null;
         toast(successMessage);
         return result;
@@ -182,7 +239,7 @@ export function useAdminData({
         if (sessionGeneration.current === generation) setActionBusy("");
       }
     },
-    [handleAuthError, load, setActionBusy, toast]
+    [handleAuthError, load, onCatalogueChange, setActionBusy, toast]
   ) satisfies ExecuteAdmin;
 
   const reset = useCallback(() => {
@@ -198,6 +255,7 @@ export function useAdminData({
     data,
     loading,
     error,
+    resultsError,
     resultRange,
     setUsersPage,
     setResultsPage,

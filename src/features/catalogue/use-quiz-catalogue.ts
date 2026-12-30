@@ -42,6 +42,7 @@ export function useQuizCatalogue(api: CatalogueSource, routeName: string) {
   const key = JSON.stringify([api.baseUrl, catalogueRoute ? [appliedSearch, filter, page] : null, revision]);
   const current = state.key === key ? state : EMPTY;
   const active = routeName === "home" || catalogueRoute;
+  const previousRoute = useRef<string | null>(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -50,36 +51,46 @@ export function useQuizCatalogue(api: CatalogueSource, routeName: string) {
     };
   }, []);
 
-  const load = useCallback(async (): Promise<void> => {
-    if (!mounted.current || inFlight.current?.key === key) return;
-    const id = ++generation.current;
-    inFlight.current = { key, id };
-    setState({ ...EMPTY, key });
-    try {
-      const request = catalogueRoute
-        ? api.quizzes({ search: appliedSearch, complexity: complexityLabels(filter), page, size: PAGE_SIZE })
-        : api.quizzes({ page: 0, size: HOME_TEASER_SIZE });
-      const [{ items, page: pageMeta }, summary] = await Promise.all([
-        request,
-        catalogueRoute
-          ? Promise.resolve<CatalogueSummary | null>(null)
-          : api.catalogueSummary().catch((): CatalogueSummary | null => null)
-      ]);
-      if (mounted.current && generation.current === id) {
-        setState({ key, quizzes: items, pageMeta, summary, loading: false, error: "" });
+  const load = useCallback(
+    async (revalidate = false): Promise<void> => {
+      if (!mounted.current || (!revalidate && inFlight.current?.key === key)) return;
+      const id = ++generation.current;
+      inFlight.current = { key, id };
+      setState({ ...EMPTY, key });
+      try {
+        const request = catalogueRoute
+          ? api.quizzes({
+              search: appliedSearch,
+              complexity: complexityLabels(filter),
+              page,
+              size: PAGE_SIZE
+            })
+          : api.quizzes({ page: 0, size: HOME_TEASER_SIZE });
+        const [{ items, page: pageMeta }, summary] = await Promise.all([
+          request,
+          catalogueRoute
+            ? Promise.resolve<CatalogueSummary | null>(null)
+            : api.catalogueSummary().catch((): CatalogueSummary | null => null)
+        ]);
+        if (mounted.current && generation.current === id) {
+          setState({ key, quizzes: items, pageMeta, summary, loading: false, error: "" });
+        }
+      } catch (reason) {
+        if (mounted.current && generation.current === id) {
+          setState({ ...EMPTY, key, loading: false, error: friendlyError(reason) });
+        }
+      } finally {
+        if (inFlight.current?.id === id) inFlight.current = null;
       }
-    } catch (reason) {
-      if (mounted.current && generation.current === id) {
-        setState({ ...EMPTY, key, loading: false, error: friendlyError(reason) });
-      }
-    } finally {
-      if (inFlight.current?.id === id) inFlight.current = null;
-    }
-  }, [api, appliedSearch, catalogueRoute, filter, key, page]);
+    },
+    [api, appliedSearch, catalogueRoute, filter, key, page]
+  );
 
   useEffect(() => {
-    if (active && state.key !== key) void load();
-  }, [active, key, load, state.key]);
+    const entered = previousRoute.current !== routeName;
+    previousRoute.current = routeName;
+    if (active && (state.key !== key || entered)) void load(entered);
+  }, [active, key, load, routeName, state.key]);
 
   useEffect(() => {
     if (search === appliedSearch) return undefined;

@@ -16,6 +16,60 @@ interface Range {
 }
 const unbounded: Range = { from: null, to: null };
 
+test("an invalid date range stays editable and correction reloads only results", async ({
+  administrator
+}) => {
+  const page = administrator;
+  await loadResults(page, 0, unbounded, () => page.goto("/#/admin"));
+  let otherReads = 0;
+  let resultReads = 0;
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/v1/admin/results") resultReads += 1;
+    else if (path.startsWith("/api/v1/admin/") && request.method() === "GET") otherReads += 1;
+  });
+  const from = new Date(Date.now() + 864000000).toISOString().replace(/\.\d{3}Z$/, ".000Z");
+  await loadResults(page, 0, { from, to: null }, () => fillDate(page, "Від", from));
+  const before = resultReads;
+  await fillDate(page, "До", new Date(Date.parse(from) - 86400000).toISOString());
+  const panel = adminSection(page, "Усі результати");
+  await expect(panel.getByRole("alert")).toContainText("Дата «Від» має бути не пізніше дати «До».");
+  await expect(panel.getByLabel("До", { exact: true })).toBeVisible();
+  await expect(adminSection(page, "Предмети")).toBeVisible();
+  expect(resultReads).toBe(before);
+  const to = new Date(Date.parse(from) + 86400000).toISOString();
+  const corrected = await loadResults(page, 0, { from, to }, () => fillDate(page, "До", to));
+  expect(corrected.total).toBe(0);
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  expect(otherReads).toBe(0);
+});
+
+test("an unavailable results endpoint keeps the admin panel usable and retries locally", async ({
+  administrator
+}) => {
+  const page = administrator;
+  let failing = true;
+  await page.route("**/api/v1/admin/results?*", route =>
+    failing
+      ? route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ message: "Results unavailable" })
+        })
+      : route.continue()
+  );
+  await page.goto("/#/admin");
+  const panel = adminSection(page, "Усі результати");
+  await expect(panel.getByRole("alert")).toContainText("Results unavailable");
+  await expect(adminSection(page, "Предмети")).toBeVisible();
+  await expect(adminSection(page, "Користувачі")).toBeVisible();
+  failing = false;
+  await loadResults(page, 0, unbounded, () =>
+    panel.getByRole("button", { name: "Повторити", exact: true }).click()
+  );
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+});
+
 async function fillDate(page: Page, label: "Від" | "До", instant: string): Promise<void> {
   const local = await page.evaluate(value => {
     const date = new Date(value);

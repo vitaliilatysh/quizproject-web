@@ -75,7 +75,8 @@ export default function App() {
     activeAccount,
     handleAuthError: auth.handleAuthError,
     setActionBusy,
-    toast
+    toast,
+    onCatalogueChange: catalogue.invalidate
   });
   const adminQuestions = useAdminQuestions({
     api: auth.api.admin,
@@ -255,6 +256,7 @@ export default function App() {
           data={admin.data}
           loading={admin.loading}
           error={admin.error}
+          resultsError={admin.resultsError}
           busy={actionBusy}
           api={auth.api.admin}
           resultRange={admin.resultRange}
@@ -262,6 +264,7 @@ export default function App() {
           onUsersPageChange={admin.setUsersPage}
           onResultsPageChange={admin.setResultsPage}
           onRetry={() => void admin.load()}
+          onResultsRetry={() => void admin.load(["results"])}
           onExecute={admin.execute}
           questions={adminQuestions.questions}
           questionLoading={adminQuestions.loading}

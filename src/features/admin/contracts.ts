@@ -43,7 +43,7 @@ export const ADMIN_INVALIDATES: Readonly<Record<string, readonly AdminPart[]>> =
   "subject-update": ["subjects", "quizzes"],
   "subject-delete": ["subjects"],
   "quiz-save": ["quizzes", "results"],
-  // Deletes the quiz's attempts, which is what the results table lists.
+  // Archiving preserves attempts and results; refresh the panel's catalogue.
   "quiz-delete": ["quizzes", "results"],
   // Creating or deleting one moves QuizResponse.totalQuestions. An attempt's
   // score is stored rather than recomputed, so the results table does not move.
