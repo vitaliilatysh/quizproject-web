@@ -59,6 +59,7 @@ export function useAdminData({
   currentResultsQuery.current = resultsQuery;
   const [loadedResultsQuery, setLoadedResultsQuery] = useState<string | null>(null);
   const requestInFlight = useRef(false);
+  const readFinished = useRef(Promise.resolve());
   const requestGeneration = useRef(0);
   const sessionGeneration = useRef(0);
   // What a partial load merges into. State would be the value captured when the
@@ -98,6 +99,10 @@ export function useAdminData({
         resultRange.from && resultRange.to && Date.parse(resultRange.from) > Date.parse(resultRange.to)
       );
       requestInFlight.current = true;
+      let finishRead!: () => void;
+      readFinished.current = new Promise<void>(resolve => {
+        finishRead = resolve;
+      });
       setLoading(true);
       setError("");
       if (wanted.has("results")) setResultsError("");
@@ -156,6 +161,7 @@ export function useAdminData({
             : friendlyError(reason)
         );
       } finally {
+        finishRead();
         if (requestGeneration.current === generation) {
           requestInFlight.current = false;
           setLoading(false);
@@ -174,6 +180,9 @@ export function useAdminData({
       usersPage
     ]
   );
+
+  const latestLoad = useRef(load);
+  latestLoad.current = load;
 
   const invalidate = useCallback(() => {
     requestGeneration.current += 1;
@@ -227,7 +236,13 @@ export function useAdminData({
         // an action whose reach nobody has established yet.
         const parts = ADMIN_INVALIDATES[key] ?? ADMIN_PARTS;
         if (parts.includes("quizzes")) onCatalogueChange();
-        await load(parts);
+        // Keep the refresh queued when an independently started result read is
+        // pending. Use the newest loader if paging or the range changed meanwhile.
+        while (requestInFlight.current) {
+          await readFinished.current;
+          if (sessionGeneration.current !== generation) return null;
+        }
+        await latestLoad.current(parts);
         if (sessionGeneration.current !== generation) return null;
         toast(successMessage);
         return result;
@@ -239,7 +254,7 @@ export function useAdminData({
         if (sessionGeneration.current === generation) setActionBusy("");
       }
     },
-    [handleAuthError, load, onCatalogueChange, setActionBusy, toast]
+    [handleAuthError, onCatalogueChange, setActionBusy, toast]
   ) satisfies ExecuteAdmin;
 
   const reset = useCallback(() => {

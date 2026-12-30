@@ -24,15 +24,20 @@ afterEach(() => {
 });
 
 async function open(results: StubHandler = { body: [] }) {
+  const subjects = [{ id: 1, name: "IT" }];
   const api = stubApi({
     "GET /api/v1/quizzes": { body: [] },
     "GET /api/v1/quizzes/summary": { body: { totalQuizzes: 0, totalSubjects: 0 } },
-    "GET /api/v1/admin/subjects": { body: [{ id: 1, name: "IT" }] },
+    "GET /api/v1/admin/subjects": { body: subjects },
     "GET /api/v1/admin/levels": { body: [] },
     "GET /api/v1/admin/quizzes": { body: [] },
     "GET /api/v1/admin/users": { body: [] },
     "GET /api/v1/admin/results": results,
-    "POST /api/v1/admin/subjects": { status: 201, body: { id: 2, name: "New" } }
+    "POST /api/v1/admin/subjects": () => {
+      const subject = { id: 2, name: "New" };
+      subjects.push(subject);
+      return { status: 201, body: subject };
+    }
   });
   seedSession("root", { roles: ["ROLE_ADMIN"] });
   const view = render(App);
@@ -45,6 +50,34 @@ async function open(results: StubHandler = { body: [] }) {
     api.calls.filter(call => call.path.startsWith("/api/v1/admin/") && call.path !== "/api/v1/admin/results")
       .length;
   return { view, api, dates, unrelated };
+}
+
+for (const outcome of ["refresh", "logout"] as const) {
+  test(`a mutation queued behind a result read respects ${outcome}`, async () => {
+    const pending = deferred<{ body: unknown[] }>();
+    let calls = 0;
+    const { view, api, dates } = await open(() => (++calls === 2 ? pending.promise : { body: [] }));
+    type(dates()[0], "2026-12-22T12:00");
+    await settle();
+    assert.equal(calls, 2);
+    type(view.find("input[placeholder='Новий предмет']"), "New");
+    await submit(view.find("form.admin-inline-form"));
+    assert.equal(api.countOf("POST /api/v1/admin/subjects"), 1);
+    assert.equal(api.countOf("GET /api/v1/admin/subjects"), 1);
+    if (outcome === "logout") click(view.findAll("button").find(button => button.textContent === "Вийти"));
+    await act(async () => pending.resolve({ body: [] }));
+    await settle();
+    if (outcome === "refresh") {
+      assert.equal(api.countOf("GET /api/v1/admin/subjects"), 2);
+      assert.deepEqual(
+        view.findAll(".admin-list__row strong").map(row => row.textContent),
+        ["IT", "New"]
+      );
+    } else {
+      assert.equal(api.countOf("GET /api/v1/admin/subjects"), 1);
+      assert.equal(sessionStorage.getItem("quizproject.session"), null);
+    }
+  });
 }
 
 test("an invalid range stays editable, avoids a request and recovers without reloading other sections", async () => {

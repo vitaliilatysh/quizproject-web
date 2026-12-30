@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { adminSection } from "./admin-helpers.js";
 import { completeEmptyAttempt, readOwnResults, seedResultHistory } from "./attempt-helpers.js";
-import { authenticatedApi } from "./helpers.js";
+import { authenticatedApi, submitAndExpectApiResponse, uniqueUsername } from "./helpers.js";
 import { expectPager, readPage } from "./pagination-helpers.js";
 import { test } from "./role-fixtures.js";
 import type { AdminResult } from "../src/types.js";
@@ -15,6 +15,58 @@ interface Range {
   to: string | null;
 }
 const unbounded: Range = { from: null, to: null };
+
+test("a subject created during a pending result read refreshes after that read", async ({
+  administrator
+}, testInfo) => {
+  const page = administrator;
+  await loadResults(page, 0, unbounded, () => page.goto("/#/admin"));
+  let release!: () => void;
+  const held = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  const pattern = "**/api/v1/admin/results?*";
+  await page.route(pattern, async route => {
+    await held;
+    await route.continue();
+  });
+  const name = `Queue ${uniqueUsername(testInfo, "sub")}`;
+  let subjectId: number | undefined;
+  try {
+    const waiting = page.waitForRequest(
+      request => new URL(request.url()).pathname === "/api/v1/admin/results"
+    );
+    await fillDate(page, "Від", new Date(Date.now() + 864000000).toISOString());
+    await waiting;
+    const panel = adminSection(page, "Предмети");
+    const row = panel.locator(".admin-list__row").filter({ has: page.getByText(name, { exact: true }) });
+    await panel.getByPlaceholder("Новий предмет").fill(name);
+    const response = await submitAndExpectApiResponse(
+      page,
+      panel.getByRole("button", { name: "Додати", exact: true }),
+      "/api/v1/admin/subjects",
+      201
+    );
+    subjectId = ((await response.json()) as { id: number }).id;
+    await expect(row).toHaveCount(0);
+    release();
+    await expect(row).toBeVisible();
+    await expect(panel.getByPlaceholder("Новий предмет")).toHaveValue("");
+  } finally {
+    release();
+    await page.unroute(pattern);
+    if (subjectId !== undefined) {
+      const session = await authenticatedApi(page);
+      expect(
+        (
+          await page.request.delete(`${session.apiUrl}/api/v1/admin/subjects/${subjectId}`, {
+            headers: session.headers
+          })
+        ).status()
+      ).toBe(204);
+    }
+  }
+});
 
 test("an invalid date range stays editable and correction reloads only results", async ({
   administrator
