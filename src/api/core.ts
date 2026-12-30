@@ -136,6 +136,7 @@ export interface RequestOptions {
   method?: string;
   body?: unknown;
   authenticated?: boolean;
+  cache?: RequestCache;
 }
 
 /** The shape of an error body, as far as it is worth trusting one. */
@@ -234,7 +235,7 @@ export class ApiCore {
   }
 
   private async send(path: string, options: RequestOptions, withPageMeta: boolean): Promise<unknown> {
-    const { method = "GET", body, authenticated = false } = options;
+    const { method = "GET", body, authenticated = false, cache } = options;
     const headers: Record<string, string> = { Accept: "application/json" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
 
@@ -263,6 +264,7 @@ export class ApiCore {
       const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
         method,
         headers,
+        ...(cache === undefined ? {} : { cache }),
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: controller.signal
       });

@@ -199,16 +199,18 @@ test("invalidation replaces an in-flight query without accepting its late respon
   );
 });
 
-test("a pending query can finish offscreen and be read on returning", async () => {
+test("returning to the catalogue revalidates data changed offscreen", async () => {
   const f = mount();
   f.view.rerender({ api: f.api, routeName: "profile" });
   await answer(f.at(0), 1);
   f.view.rerender({ api: f.api, routeName: "quizzes" });
+  assert.equal(f.requests.length, 2);
+  await answer(f.at(1), 2);
   assert.deepEqual(
     f.get().quizzes?.map(q => q.id),
-    [1]
+    [2]
   );
-  assert.equal(f.requests.length, 1);
+  assert.equal(f.requests.length, 2);
 });
 
 test("a missing summary leaves the home teaser usable", async () => {
@@ -220,6 +222,20 @@ test("a missing summary leaves the home teaser usable", async () => {
   );
   assert.equal(f.get().summary, null);
   assert.equal(f.get().error, "");
+});
+
+test("returning while an old catalogue read is pending supersedes that read", async () => {
+  const f = mount();
+  f.view.rerender({ api: f.api, routeName: "profile" });
+  f.view.rerender({ api: f.api, routeName: "quizzes" });
+  assert.equal(f.requests.length, 2);
+  await answer(f.at(0), 1);
+  assert.equal(f.get().quizzes, null);
+  await answer(f.at(1), 2);
+  assert.deepEqual(
+    f.get().quizzes?.map(quiz => quiz.id),
+    [2]
+  );
 });
 
 test("unmounted catalogue loaders do not start or commit requests", async () => {

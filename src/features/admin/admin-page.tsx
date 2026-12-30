@@ -71,6 +71,7 @@ export interface AdminPageProps {
   data: AdminData | null;
   loading: boolean;
   error: string;
+  resultsError?: string;
   busy: string;
   api: AdminApi;
   resultRange: ResultRange;
@@ -78,6 +79,7 @@ export interface AdminPageProps {
   onUsersPageChange: (page: number) => void;
   onResultsPageChange: (page: number) => void;
   onRetry: () => void;
+  onResultsRetry?: () => void;
   onExecute: ExecuteAdmin;
   questions: AdminQuestion[];
   questionLoading: boolean;
@@ -89,6 +91,7 @@ export function AdminPage({
   data,
   loading,
   error,
+  resultsError = "",
   busy,
   api,
   resultRange,
@@ -96,6 +99,7 @@ export function AdminPage({
   onUsersPageChange,
   onResultsPageChange,
   onRetry,
+  onResultsRetry = onRetry,
   onExecute,
   questions,
   questionLoading,
@@ -628,32 +632,46 @@ export function AdminPage({
             </div>
           }
         >
-          <div className="admin-table">
-            <div className="admin-table__head">
-              <span>Користувач і тест</span>
-              <span>Дата</span>
-              <span>Результат</span>
+          {resultsError && (
+            <div role="alert" className="admin-empty">
+              <p>{resultsError}</p>
+              <button type="button" className="button button--ghost button--small" onClick={onResultsRetry}>
+                Повторити
+              </button>
             </div>
-            {data.results.map(result => (
-              <div className="admin-table__row" key={result.attemptId}>
-                <div>
-                  <strong>{result.username}</strong>
-                  <small>
-                    {result.quizName} · спроба #{result.attemptId}
-                  </small>
-                </div>
-                <span>{formatDate(result.completedAt)}</span>
-                <strong>{result.score}%</strong>
+          )}
+          {!resultsError && (
+            <div className="admin-table">
+              <div className="admin-table__head">
+                <span>Користувач і тест</span>
+                <span>Дата</span>
+                <span>Результат</span>
               </div>
-            ))}
-          </div>
-          <Pager
-            meta={data.resultsPage}
-            onChange={onResultsPageChange}
-            busy={working || loading}
-            label="Результати"
-          />
-          {!data.results.length && <p className="admin-empty">У вибраному діапазоні результатів немає.</p>}
+              {data.results.map(result => (
+                <div className="admin-table__row" key={result.attemptId}>
+                  <div>
+                    <strong>{result.username}</strong>
+                    <small>
+                      {result.quizName} · спроба #{result.attemptId}
+                    </small>
+                  </div>
+                  <span>{formatDate(result.completedAt)}</span>
+                  <strong>{result.score}%</strong>
+                </div>
+              ))}
+            </div>
+          )}
+          {!resultsError && (
+            <Pager
+              meta={data.resultsPage}
+              onChange={onResultsPageChange}
+              busy={working || loading}
+              label="Результати"
+            />
+          )}
+          {!resultsError && !data.results.length && (
+            <p className="admin-empty">У вибраному діапазоні результатів немає.</p>
+          )}
         </AdminSection>
       </section>
     </>

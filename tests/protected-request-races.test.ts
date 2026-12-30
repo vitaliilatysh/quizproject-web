@@ -40,7 +40,8 @@ function mountStores(api: ApiStub) {
     setActionBusy: (value: React.SetStateAction<string>) => {
       busy = typeof value === "function" ? value(busy) : value;
     },
-    toast: (message: string) => messages.push(message)
+    toast: (message: string) => messages.push(message),
+    onCatalogueChange: () => undefined
   };
   function Probe() {
     account = useAccountData(client, session, true, "home", activeAccount, handleAuthError);
