@@ -91,30 +91,52 @@ runs:
         PAIR_ARCHIVE_ID: ${{ inputs.backend-artifact-id }}
       run: bash "$PAIR_BOOTSTRAP"
     - name: Run the full browser suite against both images
+      id: browser_tests
       if: steps.pair.outputs.reused != 'true'
       shell: bash
       working-directory: .image-pair-client
       env:
         E2E_WEB_URL: http://127.0.0.1:4173
         E2E_API_URL: http://127.0.0.1:4173
-      run: npx playwright test --config=playwright.pair.config.ts
+        PLAYWRIGHT_JSON_OUTPUT_FILE: playwright-results/results.json
+        PLAYWRIGHT_HTML_OPEN: never
+        PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report
+      run: npx playwright test --config=playwright.pair.config.ts --reporter=github,html,json
+    - name: Summarize Playwright outcomes and retries
+      id: browser_summary
+      if: always() && steps.pair.outputs.reused != 'true'
+      shell: bash
+      env:
+        PLAYWRIGHT_OUTCOME: ${{ steps.browser_tests.outcome }}
+        PLAYWRIGHT_SOURCE_SHA: ${{ steps.pair.outputs.frontend_sha }}
+        PLAYWRIGHT_REPORTER: ${{ github.action_path }}/report.py
+      run: python3 -B "$PLAYWRIGHT_REPORTER" .image-pair-client/playwright-results/results.json
+    - name: Retain compact image-pair results
+      if: always() && steps.pair.outputs.reused != 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: image-pair-results-${{ github.job }}-${{ github.run_attempt }}
+        path: .image-pair-client/playwright-results/summary.json
+        if-no-files-found: error
+        retention-days: 30
     - name: Collect fixture logs
-      if: failure()
+      if: always() && (failure() || steps.browser_summary.outputs.diagnostics == 'true')
       shell: bash
       env:
         PAIR_FIXTURE: ${{ github.action_path }}/fixtures.sh
       run: bash "$PAIR_FIXTURE" logs
     - name: Upload image-pair diagnostics
-      if: failure()
+      if: always() && (failure() || steps.browser_summary.outputs.diagnostics == 'true')
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: image-pair-diagnostics-${{ github.job }}-${{ github.run_attempt }}
         path: |
           .image-pair-client/playwright-report
           .image-pair-client/test-results
+          .image-pair-client/playwright-results
           ${{ runner.temp }}/image-pair-*.log
         if-no-files-found: ignore
-        retention-days: 7
+        retention-days: 30
     - name: Stop isolated fixtures
       if: always() && steps.pair.outputs.reused != 'true'
       shell: bash
