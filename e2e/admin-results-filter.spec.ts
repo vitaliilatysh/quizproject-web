@@ -172,11 +172,23 @@ async function loadResults(page: Page, number: number, range: Range, navigate: (
 
 async function allAdminResults(page: Page): Promise<AdminResult[]> {
   const session = await authenticatedApi(page);
-  const response = await page.request.get(`${session.apiUrl}/api/v1/admin/results`, {
-    headers: session.headers
-  });
-  expect(response.status()).toBe(200);
-  return (await response.json()) as AdminResult[];
+  const rows: AdminResult[] = [];
+  let pages = 1;
+  for (let number = 0; number < pages; number += 1) {
+    const response = await page.request.get(
+      `${session.apiUrl}/api/v1/admin/results?page=${number}&size=100`,
+      {
+        headers: session.headers
+      }
+    );
+    expect(response.status()).toBe(200);
+    const totalPages = Number(response.headers()["x-total-pages"]);
+    expect(Number.isSafeInteger(totalPages)).toBe(true);
+    expect(totalPages).toBeGreaterThanOrEqual(0);
+    if (number === 0) pages = totalPages;
+    rows.push(...((await response.json()) as AdminResult[]));
+  }
+  return rows;
 }
 
 test("date filters include both exact bounds and exclude a later real result", async ({
