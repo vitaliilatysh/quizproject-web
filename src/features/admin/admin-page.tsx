@@ -76,6 +76,7 @@ export interface AdminPageProps {
   api: AdminApi;
   resultRange: ResultRange;
   onResultRangeChange: (patch: Partial<ResultRange>) => void;
+  onQuizzesPageChange: (page: number) => void;
   onUsersPageChange: (page: number) => void;
   onResultsPageChange: (page: number) => void;
   onRetry: () => void;
@@ -96,6 +97,7 @@ export function AdminPage({
   api,
   resultRange,
   onResultRangeChange,
+  onQuizzesPageChange,
   onUsersPageChange,
   onResultsPageChange,
   onRetry,
@@ -129,8 +131,14 @@ export function AdminPage({
       subjectId: current.subjectId || String(data.subjects[0]?.id || ""),
       levelId: current.levelId || String(data.levels[0]?.id || "")
     }));
-    setSelectedQuizId(current => current || String(data.quizzes[0]?.id || ""));
+    setSelectedQuizId(current =>
+      data.quizzes.some(quiz => String(quiz.id) === current) ? current : String(data.quizzes[0]?.id || "")
+    );
   }, [data]);
+
+  useEffect(() => {
+    setQuestionDraft({ id: null, text: "", answers: blankAnswers() });
+  }, [selectedQuizId]);
 
   useEffect(() => {
     void loadQuestions(selectedQuizId);
@@ -188,6 +196,11 @@ export function AdminPage({
       operation,
       draftId !== null ? "Тест оновлено." : "Тест створено."
     );
+    if (result && draftId === null) {
+      onQuizzesPageChange(
+        Math.floor((data.quizzesPage?.totalCount ?? data.quizzes.length) / (data.quizzesPage?.size || 20))
+      );
+    }
     if (result)
       setQuizDraft({
         id: null,
@@ -291,7 +304,7 @@ export function AdminPage({
           </div>
           <div>
             <span>Тести</span>
-            <strong>{data.quizzes.length}</strong>
+            <strong>{data.quizzesPage?.totalCount ?? data.quizzes.length}</strong>
           </div>
           <div>
             <span>Користувачі</span>
@@ -454,6 +467,12 @@ export function AdminPage({
               </div>
             ))}
           </div>
+          <Pager
+            meta={data.quizzesPage}
+            onChange={onQuizzesPageChange}
+            busy={working || loading}
+            label="Тести"
+          />
         </AdminSection>
 
         <AdminSection
@@ -477,6 +496,7 @@ export function AdminPage({
             </select>
           }
         >
+          <p className="admin-empty">Оберіть тест із поточної сторінки списку «Тести».</p>
           {!selectedQuizId ? (
             <div className="empty-state">
               <p>Спочатку створіть тест.</p>

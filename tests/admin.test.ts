@@ -165,6 +165,7 @@ function props(over: Partial<AdminPageProps> = {}): AdminPageProps {
       levels: [level(), level({ id: 6, name: "high" })],
       quizzes: [adminQuiz()],
       users: [adminUser()],
+      quizzesPage: null,
       usersPage: null,
       results: [adminResult()],
       resultsPage: null
@@ -175,6 +176,7 @@ function props(over: Partial<AdminPageProps> = {}): AdminPageProps {
     api: stubbedApi().api,
     resultRange: { from: "", to: "" },
     onResultRangeChange: () => {},
+    onQuizzesPageChange: () => {},
     onUsersPageChange: () => {},
     onResultsPageChange: () => {},
     onRetry: () => {},

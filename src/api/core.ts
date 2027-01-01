@@ -39,11 +39,8 @@ export class ApiError extends Error {
   }
 }
 
-// The API paginates only when `page` or `size` is sent; without them it still
-// returns the whole array and sets none of these headers. Returning null in that
-// case lets callers treat "not paginated" and "paginated" uniformly instead of
-// inventing a fake single page. All four headers are exposed through CORS by the
-// backend, so a browser can actually read them.
+// All four pagination headers are exposed through CORS. Older or third-party
+// responses may omit them; preserve a null metadata fallback for those callers.
 const PAGE_HEADERS = Object.freeze({
   number: "X-Page-Number",
   size: "X-Page-Size",

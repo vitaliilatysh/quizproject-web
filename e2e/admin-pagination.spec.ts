@@ -12,6 +12,9 @@ const PAGE_HEADERS = ["x-page-number", "x-page-size", "x-total-count", "x-total-
 test("admin collections are requested with paging and answer with page metadata", async ({ page }) => {
   test.skip(!ADMIN_USERNAME || !ADMIN_PASSWORD, "E2E administrator credentials are required");
 
+  const quizzesResponse = page.waitForResponse(
+    response => new URL(response.url()).pathname === "/api/v1/admin/quizzes"
+  );
   const usersResponse = page.waitForResponse(
     response => new URL(response.url()).pathname === "/api/v1/admin/users"
   );
@@ -26,6 +29,7 @@ test("admin collections are requested with paging and answer with page metadata"
   // `as const` so the pairs stay tuples: without it the array widens to
   // (string | Promise<Response>)[][] and `pending` loses its response type.
   const pending_responses = [
+    ["quizzes", quizzesResponse],
     ["users", usersResponse],
     ["results", resultsResponse]
   ] as const;
