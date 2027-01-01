@@ -218,11 +218,12 @@ export function useAdminData({
       accessReady &&
       data !== null &&
       !loading &&
+      !error &&
       loadedQuizzesPage !== quizzesPage
     ) {
       void load(["quizzes"]);
     }
-  }, [accessReady, data, load, loadedQuizzesPage, loading, quizzesPage, routeName]);
+  }, [accessReady, data, error, load, loadedQuizzesPage, loading, quizzesPage, routeName]);
 
   useEffect(() => {
     // A range change while a mutation reloads must not discard that mutation's

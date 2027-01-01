@@ -21,7 +21,7 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-async function open(count = 21) {
+async function open(count = 21, failures = { remaining: 0 }) {
   const quizzes = Array.from({ length: count }, (_, index) => ({
     id: index + 1,
     name: `Quiz ${index + 1}`,
@@ -42,6 +42,10 @@ async function open(count = 21) {
     "GET /api/v1/admin/quizzes": call => {
       assert.equal(call.query.get("size"), "20");
       const page = Number(call.query.get("page"));
+      if (page === 1 && failures.remaining > 0) {
+        failures.remaining -= 1;
+        return { status: 503, body: { message: "Quiz page unavailable" } };
+      }
       return {
         body: quizzes.slice(page * 20, (page + 1) * 20),
         headers: {
@@ -128,4 +132,15 @@ test("creating a quiz after a full page opens the new last page", async () => {
   assert.deepEqual(rows(), ["Created"]);
   assert.deepEqual(pages(), ["0", "0", "1"]);
   await settle();
+});
+
+test("a failed quiz page waits for an explicit retry instead of requesting itself again", async () => {
+  const { view, next, rows, pages } = await open(21, { remaining: 1 });
+  click(next());
+  await settle();
+  assert.deepEqual(pages(), ["0", "1"]);
+  assert.match(view.text(), /Quiz page unavailable/);
+  click(view.findAll("button").find(button => button.textContent === "Повторити"));
+  await settleUntil(() => rows()[0] === "Quiz 21");
+  assert.deepEqual(pages(), ["0", "1", "1"]);
 });
