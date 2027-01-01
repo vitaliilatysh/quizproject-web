@@ -5,6 +5,7 @@ export interface AdminData {
   subjects: Subject[];
   levels: Level[];
   quizzes: AdminQuiz[];
+  quizzesPage: PageMeta | null;
   users: AdminUser[];
   usersPage: PageMeta | null;
   results: AdminResult[];

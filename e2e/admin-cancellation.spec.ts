@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { adminSection, adminUserRow, cancelAdminAction } from "./admin-helpers.js";
+import { adminQuizRow, adminSection, adminUserRow, cancelAdminAction } from "./admin-helpers.js";
 import {
   authenticatedApi,
   register,
@@ -45,7 +45,7 @@ test("cancelling quiz archiving keeps the quiz available until confirmation", as
   const name = `Archive ${uniqueSuffix(testInfo)}`;
   const quiz = await timedQuiz(name, 5, "Owned archive cancellation");
   await page.goto("/#/admin");
-  const row = adminSection(page, "Тести").locator(".admin-table__row").filter({ hasText: name });
+  const row = await adminQuizRow(page, name);
   const button = row.getByRole("button", { name: "Архівувати", exact: true });
   const path = `/api/v1/admin/quizzes/${quiz.id}`;
   await cancelAdminAction(page, button, path, "DELETE", async () => {
@@ -71,6 +71,7 @@ test("cancelling question deletion preserves its stored answers until confirmati
   const loaded = page.waitForResponse(
     candidate => new URL(candidate.url()).pathname === `/api/v1/admin/quizzes/${quiz.id}/questions`
   );
+  await adminQuizRow(page, name);
   await questions.locator("select.admin-quiz-select").selectOption({ label: name });
   const response = await loaded;
   expect(response.status()).toBe(200);

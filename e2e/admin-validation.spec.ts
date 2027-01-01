@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { adminSection, adminUserRow, expectAdminError } from "./admin-helpers.js";
+import { adminQuizRow, adminSection, adminUserRow, expectAdminError } from "./admin-helpers.js";
 import { authenticatedApi, submitAndExpectApiResponse, uniqueSuffix } from "./helpers.js";
 import { test } from "./role-fixtures.js";
 import type { AdminQuestion, Subject } from "../src/types.js";
@@ -88,7 +88,7 @@ test("a duplicate quiz name preserves the edit and succeeds after correction", a
     quizzes.locator(".admin-table__row").filter({
       has: page.locator("strong").filter({ hasText: name })
     });
-  await namedRow(original).getByRole("button", { name: "Редагувати", exact: true }).click();
+  await (await adminQuizRow(page, original)).getByRole("button", { name: "Редагувати", exact: true }).click();
   const input = quizzes.getByLabel("Назва", { exact: true });
   const submit = quizzes.getByRole("button", { name: "Зберегти", exact: true });
   await input.fill(existing);
@@ -107,7 +107,7 @@ test("a duplicate quiz name preserves the edit and succeeds after correction", a
   await submitAndExpectApiResponse(page, submit, `/api/v1/admin/quizzes/${quiz.id}`, 200, "PUT");
   await expect(namedRow(corrected)).toBeVisible();
   await expect(namedRow(original)).toHaveCount(0);
-  await expect(namedRow(existing)).toBeVisible();
+  await expect(await adminQuizRow(page, existing)).toBeVisible();
   await expect(input).toHaveValue("");
 });
 
@@ -127,6 +127,7 @@ for (const operation of ["create", "edit"] as const) {
     const loaded = page.waitForResponse(
       candidate => new URL(candidate.url()).pathname === `/api/v1/admin/quizzes/${quiz.id}/questions`
     );
+    await adminQuizRow(page, name);
     await questions.locator("select.admin-quiz-select").selectOption({ label: name });
     const response = await loaded;
     expect(response.status()).toBe(200);

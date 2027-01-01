@@ -79,7 +79,7 @@ for (const kind of cases) {
           admin: {
             adminSubjects: request,
             adminLevels: async () => [],
-            adminQuizzes: async () => [],
+            adminQuizzes: async () => ({ items: [], page: null }),
             adminUsers: async () => ({ items: [], page: null }),
             adminResults: async () => ({ items: [], page: null }),
             adminQuestions: request
@@ -217,7 +217,7 @@ test("an admin mutation whose reload crosses a session boundary stays silent", a
     admin: {
       adminSubjects: () => response.promise,
       adminLevels: async () => [],
-      adminQuizzes: async () => [],
+      adminQuizzes: async () => ({ items: [], page: null }),
       adminUsers: async () => ({ items: [], page: null }),
       adminResults: async () => ({ items: [], page: null })
     }
@@ -252,4 +252,40 @@ test("questions: 7 -> 8 -> 7 rejects the first request even without an account c
   });
   assert.deepEqual(stores.authErrors, []);
   assert.equal(stores.questions().loading, false);
+});
+
+test("a quiz page changed during a read rejects the obsolete rows and loads the current page", async () => {
+  const old = deferred<{ items: { id: number }[]; page: null }>();
+  const pages: number[] = [];
+  const stores = mountStores({
+    admin: {
+      adminSubjects: async () => [],
+      adminLevels: async () => [],
+      adminUsers: async () => ({ items: [], page: null }),
+      adminResults: async () => ({ items: [], page: null }),
+      adminQuizzes: options => {
+        pages.push(options!.page!);
+        return (
+          pages.length === 1 ? old.promise : Promise.resolve({ items: [{ id: 21 }], page: null })
+        ) as ReturnType<QuizApi["admin"]["adminQuizzes"]>;
+      }
+    }
+  });
+  let pending!: Promise<void>;
+  await act(async () => {
+    pending = stores.admin().load();
+  });
+  await act(async () => {
+    stores.admin().setQuizzesPage(1);
+  });
+  await act(async () => {
+    old.resolve({ items: [{ id: 1 }], page: null });
+    await pending;
+  });
+  assert.deepEqual(stores.admin().data?.quizzes, []);
+  await act(async () => {
+    await stores.admin().load(["quizzes"]);
+  });
+  assert.deepEqual(stores.admin().data?.quizzes, [{ id: 21 }]);
+  assert.deepEqual(pages, [0, 1]);
 });

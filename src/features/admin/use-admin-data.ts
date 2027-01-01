@@ -51,6 +51,10 @@ export function useAdminData({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [resultsError, setResultsError] = useState("");
+  const [quizzesPage, setQuizzesPage] = useState(0);
+  const [loadedQuizzesPage, setLoadedQuizzesPage] = useState<number | null>(null);
+  const currentQuizzesPage = useRef(quizzesPage);
+  currentQuizzesPage.current = quizzesPage;
   const [usersPage, setUsersPage] = useState(0);
   const [resultsPage, setResultsPage] = useState(0);
   const [resultRange, setResultRange] = useState<ResultRange>({ from: "", to: "" });
@@ -112,7 +116,7 @@ export function useAdminData({
           // Reference data the API offers no way to change, so it is read when
           // the panel is assembled and never again by a write.
           whole ? api.adminLevels() : undefined,
-          wanted.has("quizzes") ? api.adminQuizzes() : undefined,
+          wanted.has("quizzes") ? api.adminQuizzes({ page: quizzesPage, size: PAGE_SIZE }) : undefined,
           wanted.has("users") ? api.adminUsers({ page: usersPage, size: PAGE_SIZE }) : undefined,
           wanted.has("results") && !invalidRange
             ? api
@@ -142,11 +146,18 @@ export function useAdminData({
                 : ""
           );
         }
+        const loadedQuizzes = currentQuizzesPage.current === quizzesPage ? quizzes : undefined;
+        if (loadedQuizzes) {
+          setLoadedQuizzesPage(quizzesPage);
+          const lastPage = Math.max(0, (loadedQuizzes.page?.totalPages ?? 1) - 1);
+          if (quizzesPage > lastPage) setQuizzesPage(lastPage);
+        }
         const held = dataRef.current;
         setData({
           subjects: subjects ?? held?.subjects ?? [],
           levels: levels ?? held?.levels ?? [],
-          quizzes: quizzes ?? held?.quizzes ?? [],
+          quizzes: loadedQuizzes ? loadedQuizzes.items : (held?.quizzes ?? []),
+          quizzesPage: loadedQuizzes ? loadedQuizzes.page : (held?.quizzesPage ?? null),
           users: users ? users.items : (held?.users ?? []),
           usersPage: users ? users.page : (held?.usersPage ?? null),
           results: loadedResults ? loadedResults.items : (held?.results ?? []),
@@ -172,6 +183,7 @@ export function useAdminData({
       activeAccount,
       api,
       handleAuthError,
+      quizzesPage,
       resultRange.from,
       resultRange.to,
       resultsPage,
@@ -193,11 +205,25 @@ export function useAdminData({
     setError("");
     setResultsError("");
     setLoadedResultsQuery(null);
+    setLoadedQuizzesPage(null);
   }, []);
 
   useEffect(() => {
     invalidate();
   }, [invalidate, usersPage]);
+
+  useEffect(() => {
+    if (
+      routeName === "admin" &&
+      accessReady &&
+      data !== null &&
+      !loading &&
+      !error &&
+      loadedQuizzesPage !== quizzesPage
+    ) {
+      void load(["quizzes"]);
+    }
+  }, [accessReady, data, error, load, loadedQuizzesPage, loading, quizzesPage, routeName]);
 
   useEffect(() => {
     // A range change while a mutation reloads must not discard that mutation's
@@ -261,6 +287,7 @@ export function useAdminData({
     sessionGeneration.current += 1;
     invalidate();
     setActionBusy("");
+    setQuizzesPage(0);
     setUsersPage(0);
     setResultsPage(0);
     setResultRange({ from: "", to: "" });
@@ -272,6 +299,7 @@ export function useAdminData({
     error,
     resultsError,
     resultRange,
+    setQuizzesPage,
     setUsersPage,
     setResultsPage,
     changeResultRange,

@@ -261,6 +261,7 @@ export default function App() {
           api={auth.api.admin}
           resultRange={admin.resultRange}
           onResultRangeChange={admin.changeResultRange}
+          onQuizzesPageChange={admin.setQuizzesPage}
           onUsersPageChange={admin.setUsersPage}
           onResultsPageChange={admin.setResultsPage}
           onRetry={() => void admin.load()}

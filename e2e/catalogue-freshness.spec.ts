@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { adminSection } from "./admin-helpers.js";
+import { adminQuizRow, adminSection } from "./admin-helpers.js";
 import { submitAndExpectApiResponse, uniqueUsername } from "./helpers.js";
 import { test } from "./role-fixtures.js";
 import type { Quiz } from "../src/types.js";
@@ -23,7 +23,7 @@ for (const action of ["rename", "archive"] as const) {
     // Hash navigation deliberately preserves React state and the HTTP cache.
     await page.goto("/#/admin");
     const panel = adminSection(page, "Тести");
-    const row = panel.locator(".admin-table__row").filter({ has: page.getByText(name, { exact: true }) });
+    const row = await adminQuizRow(page, name);
     const renamed = `${name} next`;
     if (action === "rename") {
       await row.getByRole("button", { name: "Редагувати", exact: true }).click();

@@ -49,8 +49,9 @@ export class AdminApi {
     return this.call("/levels");
   }
 
-  adminQuizzes(): Promise<AdminQuiz[]> {
-    return this.call("/quizzes");
+  adminQuizzes({ page, size }: PagingOptions = {}): Promise<Paged<AdminQuiz>> {
+    const query = queryOf(withPaging(new URLSearchParams(), { page, size }));
+    return this.core.requestPaged<AdminQuiz>(`/api/v1/admin/quizzes${query}`, { authenticated: true });
   }
 
   createQuiz(quiz: QuizRequest): Promise<AdminQuiz> {
