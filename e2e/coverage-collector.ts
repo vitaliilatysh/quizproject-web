@@ -1,6 +1,14 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Browser, BrowserContext, Page } from "@playwright/test";
+import type { Browser, BrowserContext, CDPSession, Page } from "@playwright/test";
+
+function isApplicationScript(url: string): boolean {
+  try {
+    return /\/src\/.*\.tsx?$/.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
 
 /** Collect every page, including contexts created directly by role fixtures. */
 export class BrowserCoverage {
@@ -9,6 +17,8 @@ export class BrowserCoverage {
   private originalNewContext: Browser["newContext"];
   private contexts = new Set<BrowserContext>();
   private starts = new Map<Page, Promise<void>>();
+  private profilers = new Map<Page, CDPSession>();
+  private sources = new Map<Page, Map<string, Promise<string>>>();
   private captures = new Map<Page, Promise<void>>();
   private finished = new Set<Page>();
   private checkpoints = new Map<Page, Promise<void>>();
@@ -54,7 +64,27 @@ export class BrowserCoverage {
       this.starts.set(
         page,
         (async () => {
-          await page.coverage.startJSCoverage({ resetOnNavigation: false });
+          const profiler = await page.context().newCDPSession(page);
+          const sources = new Map<string, Promise<string>>();
+          this.profilers.set(page, profiler);
+          this.sources.set(page, sources);
+          profiler.on("Debugger.scriptParsed", event => {
+            if (!isApplicationScript(event.url)) return;
+            sources.set(
+              event.scriptId,
+              profiler.send("Debugger.getScriptSource", { scriptId: event.scriptId }).then(
+                result => result.scriptSource,
+                error => {
+                  this.errors.push(`Source unavailable for ${event.url}: ${String(error)}`);
+                  return "";
+                }
+              )
+            );
+          });
+          await profiler.send("Profiler.enable");
+          await profiler.send("Profiler.startPreciseCoverage", { callCount: true, detailed: true });
+          await profiler.send("Debugger.enable");
+          await profiler.send("Debugger.setSkipAllPauses", { skip: true });
           const beforeNavigation = async <T>(operation: () => Promise<T>): Promise<T> => {
             await this.snapshot(page, false);
             return operation();
@@ -93,16 +123,25 @@ export class BrowserCoverage {
       if (this.finished.has(page)) return;
       try {
         await this.start(page);
-        const collected = await page.coverage.stopJSCoverage();
-        // Resume before file I/O; the navigation itself starts only afterwards.
-        if (!final) await page.coverage.startJSCoverage({ resetOnNavigation: false });
-        const entries = collected.filter(entry => {
-          try {
-            return /\/src\/.*\.tsx?$/.test(new URL(entry.url).pathname);
-          } catch {
-            return false;
-          }
-        });
+        const profiler = this.profilers.get(page)!;
+        // Taking a checkpoint resets counters, but keeps detailed instrumentation
+        // enabled for functions that remain compiled across SPA navigations.
+        const collected = await profiler.send("Profiler.takePreciseCoverage");
+        const entries = await Promise.all(
+          collected.result
+            .filter(entry => isApplicationScript(entry.url))
+            .map(async entry => {
+              const source = await this.sources.get(page)!.get(entry.scriptId);
+              if (!source) throw new Error(`Missing executed source: ${entry.url}`);
+              return { ...entry, source };
+            })
+        );
+        if (final) {
+          await profiler.send("Profiler.stopPreciseCoverage");
+          await profiler.send("Profiler.disable");
+          await profiler.send("Debugger.disable");
+          await profiler.detach();
+        }
         const number = this.snapshots++;
         this.scripts += entries.length;
         await mkdir(this.directory, { recursive: true });
