@@ -100,3 +100,57 @@ test("an administrator moves between real result pages and sees each API page in
   await expect(previous).toBeDisabled();
   await expect(next).toBeEnabled();
 });
+
+test("an empty last result page returns to an existing page and refreshes its totals once", async ({
+  page
+}, testInfo) => {
+  const history = await seedResultHistory(page, testInfo);
+  const remaining = history.slice(0, 20);
+  const pages: number[] = [];
+  let summaries = 0;
+  let shrunk = false;
+  // Archiving preserves real result history. Simulate a shrinking API dataset
+  // at the HTTP boundary rather than deleting another test's data or inventing
+  // a production purge endpoint. The initial 21 rows are real completed attempts.
+  await page.route("**/api/v1/results/me?*", async route => {
+    const number = Number(new URL(route.request().url()).searchParams.get("page"));
+    pages.push(number);
+    if (number === 1) shrunk = true;
+    const response = await route.fetch();
+    if (!shrunk) return route.fulfill({ response });
+    await route.fulfill({
+      response,
+      headers: {
+        ...response.headers(),
+        "x-page-number": String(number),
+        "x-page-size": "20",
+        "x-total-count": "20",
+        "x-total-pages": "1"
+      },
+      json: number === 1 ? [] : remaining
+    });
+  });
+  await page.route("**/api/v1/results/me/summary", async route => {
+    summaries += 1;
+    const response = await route.fetch();
+    if (!shrunk) return route.fulfill({ response });
+    await route.fulfill({
+      response,
+      json: { totalAttempts: 20, averageScore: 0, bestScore: 0 }
+    });
+  });
+  await page.goto("/#/results");
+  await expect(page.locator(".result-row")).toHaveCount(20);
+  await expect(page.locator(".result-summary strong").first()).toHaveText("21");
+  await page.getByRole("button", { name: "Далі", exact: true }).click();
+  await expect(page.locator(".pager__status")).toHaveText("Спроби 1–20 з 20");
+  await expect(page.locator(".result-row small")).toHaveText(
+    remaining.map(row => `Тест #${row.quizId} · Спроба #${row.attemptId}`)
+  );
+  await expect(page.locator(".result-summary strong")).toHaveText(["20", "0%", "0%"]);
+  await expect(page.getByRole("button", { name: "Назад", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Далі", exact: true })).toBeDisabled();
+  expect(pages).toEqual([0, 1, 0]);
+  expect(summaries).toBe(2);
+  await expect(page.getByRole("heading", { name: "Історія ще порожня" })).toHaveCount(0);
+});
