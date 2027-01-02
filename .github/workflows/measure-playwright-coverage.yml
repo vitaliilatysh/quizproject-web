@@ -1,8 +1,6 @@
 name: Measure Playwright code coverage
 
 on:
-  push:
-    branches: [measure/playwright-code-coverage]
   workflow_dispatch:
 
 permissions:

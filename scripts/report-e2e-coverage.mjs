@@ -49,6 +49,8 @@ export async function generateReport({
     const index = file.lastIndexOf("/src/");
     return index >= 0 ? file.slice(index + 1) : file;
   };
+  const seenSources = new Set();
+  let rawDiagnosticPrinted = false;
   const report = MCR({
     name: "Playwright frontend code coverage",
     baseDir: root,
@@ -56,7 +58,14 @@ export async function generateReport({
     reports: ["html", "v8-json", "json", "json-summary", "lcovonly", "text-summary"],
     v8Ignore: false,
     sourcePath: normalize,
-    sourceFilter: source => source.startsWith("src/") && /\.tsx?$/.test(source) && !source.endsWith(".d.ts"),
+    sourceFilter: source => {
+      const normalized = normalize(source);
+      if (!seenSources.has(source)) {
+        seenSources.add(source);
+        console.log("COVERAGE_SOURCE_PATH=" + JSON.stringify({ source, normalized }));
+      }
+      return normalized.startsWith("src/") && /\.tsx?$/.test(normalized) && !normalized.endsWith(".d.ts");
+    },
     all: {
       dir: [path.join(root, "src")],
       filter: file => /\.tsx?$/.test(file) && !file.endsWith(".d.ts"),
@@ -78,7 +87,28 @@ export async function generateReport({
   await report.cleanCache();
   for (const file of inputs) {
     const entries = JSON.parse(await readFile(file, "utf8"));
-    if (entries.length) await report.add(entries);
+    if (entries.length) {
+      if (!rawDiagnosticPrinted) {
+        rawDiagnosticPrinted = true;
+        for (const entry of entries.slice(0, 3)) {
+          const encoded = entry.source.match(
+            /sourceMappingURL=data:application\/json(?:;charset=[^;,]+)?;base64,([^\s]+)/
+          )?.[1];
+          const map = encoded ? JSON.parse(Buffer.from(encoded, "base64").toString("utf8")) : null;
+          console.log(
+            "COVERAGE_RAW_SAMPLE=" +
+              JSON.stringify({
+                url: entry.url,
+                keys: Object.keys(entry),
+                sourceTail: entry.source.slice(-150),
+                sourceMap: map && { sources: map.sources, sourceRoot: map.sourceRoot },
+                functions: entry.functions.slice(0, 2)
+              })
+          );
+        }
+      }
+      await report.add(entries);
+    }
   }
   const result = await report.generate();
   assert.ok(result, "Coverage report was not generated");
