@@ -9,7 +9,7 @@ import { generateReport } from "./report-e2e-coverage.mjs";
 const root = path.resolve("work/browser-coverage-probe");
 await mkdir(path.join(root, "src"), { recursive: true });
 const source =
-  "export function choose(flag: boolean): number { if (flag) return 1; return 2; }\nglobalThis.probeChoice = choose;\n";
+  "export function choose(flag: boolean): number { if (flag) return 1; return 2; }\nexport function manualOnly(): number { return 3; }\nglobalThis.probeChoice = choose;\nglobalThis.manualOnly = manualOnly;\n";
 await writeFile(path.join(root, "src/covered.ts"), source);
 await writeFile(path.join(root, "src/unloaded.ts"), "export function neverCalled(): number { return 99; }\n");
 const transformed = await transform(source, {
@@ -33,7 +33,8 @@ try {
   const second = await browser.newContext();
   const otherPage = await second.newPage();
   await otherPage.addScriptTag({ content: code, type: "module" });
-  assert.equal(await otherPage.evaluate(() => globalThis.probeChoice(true)), 1);
+  assert.equal(await otherPage.evaluate(() => globalThis.probeChoice(false)), 2);
+  assert.equal(await otherPage.evaluate(() => globalThis.manualOnly()), 3);
   await otherPage.close();
   await second.close();
   await collector.finish();
@@ -51,6 +52,11 @@ assert.equal(
   covered.summary.branches.covered,
   covered.summary.branches.total,
   "Coverage must survive navigation"
+);
+assert.equal(
+  covered.summary.functions.covered,
+  covered.summary.functions.total,
+  "An explicitly closed secondary page must contribute its unique function"
 );
 assert.equal(unloaded.summary.lines.covered, 0, "An unloaded file must contribute zero coverage");
 assert.ok(unloaded.summary.lines.total > 0);
