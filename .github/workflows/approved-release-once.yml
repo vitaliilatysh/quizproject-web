@@ -1,0 +1,28 @@
+name: Dispatch approved release v2.0.24
+on:
+  push:
+    branches: [ops/publish-frontend-v2-0-24]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Invoke the existing main release workflow
+        shell: bash
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/dispatches" --input - <<'APPROVED_RELEASE'
+          {
+            "ref": "main",
+            "inputs": {
+              "version": "v2.0.24",
+              "sha": "34f7c28318840229fc282171c6e468b8af5de09f",
+              "title": "Administrator quiz pagination",
+              "notes": "## Administrator quiz pagination\n\n- Read administrator quizzes twenty at a time, with totals and page controls. Changing the quiz page reloads only the quiz collection.\n- Open the last page after creation and recover to the preceding page when archiving empties it.\n- Scope question editing to the visible quiz page and clear the draft when changing the selected quiz.\n- Preserve stale-response protection and wait for an explicit retry after a failed page request.\n- Expand Playwright to 86 business scenarios across 35 specs, including access and question editing beyond the first twenty quizzes. Reuse valid fixture credentials and explicitly traverse result pages.\n\nThis frontend supports the existing backend and prepares clients for the bounded-default backend release v1.0.24.\n\nPR: https://github.com/vitaliilatysh/quizproject-web/pull/193\n\n## Verification and deployment\n\nAll five main workflows passed. Full-stack E2E: 87 passed; published API E2E: 86 passed; zero retries or flaky tests. Unit coverage: 100% mapped lines and functions.\n\nProduction rollout and public frontend/API health checks passed:\nhttps://github.com/vitaliilatysh/quizproject-web/actions/runs/53193456524\n\nLive application: https://quizyourself.org\nCommit: 34f7c28318840229fc282171c6e468b8af5de09f\n\nFull changelog: https://github.com/vitaliilatysh/quizproject-web/compare/v2.0.23...v2.0.24\n"
+            }
+          }
+          APPROVED_RELEASE
