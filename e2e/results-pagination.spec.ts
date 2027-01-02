@@ -143,13 +143,11 @@ test("an empty last result page returns to an existing page and refreshes its to
   await expect(page.locator(".result-row")).toHaveCount(20);
   await expect(page.locator(".result-summary strong").first()).toHaveText("21");
   await page.getByRole("button", { name: "Далі", exact: true }).click();
-  await expect(page.locator(".pager__status")).toHaveText("Спроби 1–20 з 20");
   await expect(page.locator(".result-row small")).toHaveText(
     remaining.map(row => `Тест #${row.quizId} · Спроба #${row.attemptId}`)
   );
   await expect(page.locator(".result-summary strong")).toHaveText(["20", "0%", "0%"]);
-  await expect(page.getByRole("button", { name: "Назад", exact: true })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Далі", exact: true })).toBeDisabled();
+  await expect(page.locator(".pager")).toHaveCount(0);
   expect(pages).toEqual([0, 1, 0]);
   expect(summaries).toBe(2);
   await expect(page.getByRole("heading", { name: "Історія ще порожня" })).toHaveCount(0);
