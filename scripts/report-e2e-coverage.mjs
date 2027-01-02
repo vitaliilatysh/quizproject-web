@@ -57,7 +57,15 @@ export async function generateReport({
     outputDir: output,
     reports: ["html", "v8-json", "json", "json-summary", "lcovonly", "text-summary"],
     v8Ignore: false,
-    sourcePath: normalize,
+    sourcePath: (file, info) => {
+      const normalized = normalize(file);
+      if (normalized.startsWith("src/") || !info?.distFile) return normalized;
+      const generated = normalize(info.distFile);
+      // Vite uses basename-only source-map sources, relative to the generated module URL.
+      if (generated.startsWith("src/") && !path.posix.isAbsolute(normalized) && !normalized.includes(":"))
+        return path.posix.normalize(path.posix.join(path.posix.dirname(generated), normalized));
+      return normalized;
+    },
     sourceFilter: source => {
       const normalized = normalize(source);
       if (!seenSources.has(source)) {

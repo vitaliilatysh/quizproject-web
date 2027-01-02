@@ -34,7 +34,7 @@ jobs:
           find saved -maxdepth 4 -type d
           mv saved/coverage-e2e coverage-e2e
           mkdir -p playwright-results
-          printf '%s\n' '{"stats":{"startTime":"2027-01-02T15:13:13.255Z","duration":236038.445,"expected":86,"skipped":0,"unexpected":0,"flaky":0}}' > playwright-results/results.json
+          node --input-type=module -e "import fs from 'node:fs'; const saved = JSON.parse(fs.readFileSync('coverage-e2e/report/measurement-summary.json')); fs.writeFileSync('playwright-results/results.json', JSON.stringify({ stats: saved.run }));"
       - name: Diagnose raw source maps and regenerate report
         env:
           BASELINE_FRONTEND_SHA: 34f7c28318840229fc282171c6e468b8af5de09f
