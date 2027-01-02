@@ -11,6 +11,8 @@ export class BrowserCoverage {
   private starts = new Map<Page, Promise<void>>();
   private captures = new Map<Page, Promise<void>>();
   private finished = new Set<Page>();
+  private checkpoints = new Map<Page, Promise<void>>();
+  private snapshots = 0;
   private errors: string[] = [];
   private scripts = 0;
   private navigations = 0;
@@ -53,6 +55,18 @@ export class BrowserCoverage {
         page,
         (async () => {
           await page.coverage.startJSCoverage({ resetOnNavigation: false });
+          const beforeNavigation = async <T>(operation: () => Promise<T>): Promise<T> => {
+            await this.snapshot(page, false);
+            return operation();
+          };
+          const goto = page.goto.bind(page);
+          const reload = page.reload.bind(page);
+          const goBack = page.goBack.bind(page);
+          const goForward = page.goForward.bind(page);
+          page.goto = (...args) => beforeNavigation(() => goto(...args));
+          page.reload = (...args) => beforeNavigation(() => reload(...args));
+          page.goBack = (...args) => beforeNavigation(() => goBack(...args));
+          page.goForward = (...args) => beforeNavigation(() => goForward(...args));
           const close = page.close.bind(page);
           page.close = async (...args) => {
             try {
@@ -73,32 +87,38 @@ export class BrowserCoverage {
     return this.starts.get(page)!;
   }
 
-  private capture(page: Page): Promise<void> {
-    if (!this.captures.has(page)) {
-      const number = this.captures.size;
-      this.captures.set(
-        page,
-        (async () => {
+  private snapshot(page: Page, final: boolean): Promise<void> {
+    const previous = this.checkpoints.get(page) ?? Promise.resolve();
+    const current = previous.then(async () => {
+      if (this.finished.has(page)) return;
+      try {
+        await this.start(page);
+        const collected = await page.coverage.stopJSCoverage();
+        // Resume before file I/O; the navigation itself starts only afterwards.
+        if (!final) await page.coverage.startJSCoverage({ resetOnNavigation: false });
+        const entries = collected.filter(entry => {
           try {
-            await this.start(page);
-            const entries = (await page.coverage.stopJSCoverage()).filter(entry => {
-              try {
-                return /\/src\/.*\.tsx?$/.test(new URL(entry.url).pathname);
-              } catch {
-                return false;
-              }
-            });
-            this.scripts += entries.length;
-            await mkdir(this.directory, { recursive: true });
-            await writeFile(join(this.directory, `page-${number}.json`), JSON.stringify(entries));
-            this.finished.add(page);
-          } catch (error) {
-            this.errors.push(String(error));
-            throw error;
+            return /\/src\/.*\.tsx?$/.test(new URL(entry.url).pathname);
+          } catch {
+            return false;
           }
-        })()
-      );
-    }
+        });
+        const number = this.snapshots++;
+        this.scripts += entries.length;
+        await mkdir(this.directory, { recursive: true });
+        await writeFile(join(this.directory, `page-${number}.json`), JSON.stringify(entries));
+        if (final) this.finished.add(page);
+      } catch (error) {
+        this.errors.push(String(error));
+        throw error;
+      }
+    });
+    this.checkpoints.set(page, current);
+    return current;
+  }
+
+  private capture(page: Page): Promise<void> {
+    if (!this.captures.has(page)) this.captures.set(page, this.snapshot(page, true));
     return this.captures.get(page)!;
   }
 
@@ -119,6 +139,7 @@ export class BrowserCoverage {
         pages: this.starts.size,
         capturedPages: this.finished.size,
         scripts: this.scripts,
+        snapshots: this.snapshots,
         navigations: this.navigations,
         errors: this.errors
       };
