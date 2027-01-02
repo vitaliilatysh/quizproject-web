@@ -1,4 +1,4 @@
-name: Reprocess saved Playwright coverage
+name: Inspect saved Playwright branches
 on:
   push:
     branches: [measure/playwright-code-coverage]
@@ -6,44 +6,30 @@ permissions:
   contents: read
   actions: read
 jobs:
-  report:
+  inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - name: Install pinned reporting tools
-        run: |
-          mkdir -p .coverage-tools
-          printf '%s\n' '{"private":true,"type":"module"}' > .coverage-tools/package.json
-          npm install --prefix .coverage-tools --ignore-scripts --save-exact monocart-coverage-reports@3.3.3 istanbul-lib-coverage@3.2.2 istanbul-lib-report@3.0.1 istanbul-reports@3.2.0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: playwright-code-coverage-1
-          run-id: 53315563778
+          name: playwright-coverage-report
+          run-id: 53316834324
           github-token: ${{ github.token }}
           path: saved
-      - name: Restore full browser data
+      - name: Read detailed Istanbul branch counters
         run: |
-          find saved -maxdepth 4 -type d
-          mv saved/coverage-e2e coverage-e2e
-          mkdir -p playwright-results
-          node --input-type=module -e "import fs from 'node:fs'; const saved = JSON.parse(fs.readFileSync('coverage-e2e/report/measurement-summary.json')); fs.writeFileSync('playwright-results/results.json', JSON.stringify({ stats: saved.run }));"
-      - name: Diagnose raw source maps and regenerate report
-        env:
-          BASELINE_FRONTEND_SHA: 34f7c28318840229fc282171c6e468b8af5de09f
-          BASELINE_BACKEND_SHA: 272e3cb05a81865c226cba38e2fa513785ba4a35
-        run: node scripts/report-e2e-coverage.mjs
-      - name: Retain regenerated report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: playwright-coverage-report
-          path: coverage-e2e
-          retention-days: 30
+          python3 - <<'PY'
+          import base64, gzip, hashlib, json
+          from pathlib import Path
+          files=list(Path('saved').rglob('coverage-final.json'))
+          assert len(files)==1, files
+          data=files[0].read_bytes()
+          coverage=json.loads(data)
+          total=sum(len(counts) for entry in coverage.values() for counts in entry['b'].values())
+          missing=sum(count==0 for entry in coverage.values() for counts in entry['b'].values() for count in counts)
+          assert total==1010 and missing==182, (total,missing)
+          encoded=base64.b64encode(gzip.compress(data)).decode()
+          print('COVERAGE_DETAIL_META='+json.dumps(dict(bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),total=total,missing=missing)))
+          for i in range(0,len(encoded),12000):
+            print('COVERAGE_DETAIL_CHUNK='+str(i//12000)+':'+encoded[i:i+12000])
+          PY
