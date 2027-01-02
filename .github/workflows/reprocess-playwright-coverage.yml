@@ -1,35 +1,30 @@
-name: Inspect saved Playwright branches
+name: Validate Playwright coverage collection
 on:
   push:
     branches: [measure/playwright-code-coverage]
 permissions:
   contents: read
-  actions: read
 jobs:
-  inspect:
+  canary:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          name: playwright-coverage-report
-          run-id: 53316834324
-          github-token: ${{ github.token }}
-          path: saved
-      - name: Read detailed Istanbul branch counters
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Install pinned reporting tools
         run: |
-          python3 - <<'PY'
-          import base64, gzip, hashlib, json
-          from pathlib import Path
-          files=list(Path('saved').rglob('coverage-final.json'))
-          assert len(files)==1, files
-          data=files[0].read_bytes()
-          coverage=json.loads(data)
-          total=sum(len(counts) for entry in coverage.values() for counts in entry['b'].values())
-          missing=sum(count==0 for entry in coverage.values() for counts in entry['b'].values() for count in counts)
-          assert total==1010 and missing==182, (total,missing)
-          encoded=base64.b64encode(gzip.compress(data)).decode()
-          print('COVERAGE_DETAIL_META='+json.dumps(dict(bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),total=total,missing=missing)))
-          for i in range(0,len(encoded),12000):
-            print('COVERAGE_DETAIL_CHUNK='+str(i//12000)+':'+encoded[i:i+12000])
-          PY
+          mkdir -p .coverage-tools
+          printf '%s\n' '{"private":true,"type":"module"}' > .coverage-tools/package.json
+          npm install --prefix .coverage-tools --ignore-scripts --save-exact monocart-coverage-reports@3.3.3 istanbul-lib-coverage@3.2.2 istanbul-lib-report@3.0.1 istanbul-reports@3.2.0
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/check-browser-coverage.mjs
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: browser-coverage-canary
+          path: work/browser-coverage-probe
+          retention-days: 7
