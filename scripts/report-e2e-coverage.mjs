@@ -172,10 +172,29 @@ export async function generateReport({
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const run = JSON.parse(await readFile("playwright-results/results.json", "utf8"));
-  assert.equal(run.stats.expected, 86, "The entire Chromium scenario set must pass");
+  assert.equal(run.stats.expected, 97, "The entire Chromium scenario set must pass");
   for (const key of ["flaky", "unexpected", "skipped"])
     assert.equal(run.stats[key], 0, `Non-clean browser run: ${key}`);
   const { summary } = await generateReport({ run: run.stats });
+  const details = JSON.parse(await readFile("coverage-e2e/report/coverage-final.json", "utf8"));
+  const knownBranches = [
+    { file: "src/App.tsx", line: 216, type: "IfStatement", arm: 0 },
+    { file: "src/features/auth/use-auth-actions.ts", line: 129, type: "ConditionalExpression", arm: 0 }
+  ];
+  for (const known of knownBranches) {
+    const entry = Object.values(details).find(
+      item => item.path === known.file || item.path.endsWith("/" + known.file)
+    );
+    assert.ok(entry, `Missing known exercised file: ${known.file}`);
+    const id = Object.keys(entry.branchMap).find(id => {
+      const branch = entry.branchMap[id];
+      return branch.loc.start.line === known.line && branch.type === known.type;
+    });
+    assert.ok(id !== undefined, `Known exercised branch not mapped: ${known.file}:${known.line}`);
+    const count = entry.b[id][known.arm];
+    assert.ok(count > 0, `Executed E2E branch incorrectly marked uncovered: ${known.file}:${known.line}`);
+    console.log("KNOWN_COVERED_BRANCH_VERIFIED=" + JSON.stringify({ ...known, count }));
+  }
   for (const file of ["src/App.tsx", "src/main.tsx", "src/features/admin/admin-page.tsx"]) {
     assert.ok(
       summary.files.some(item => item.file === file && item.lines.covered > 0),

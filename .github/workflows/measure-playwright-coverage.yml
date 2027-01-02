@@ -1,6 +1,8 @@
 name: Measure Playwright code coverage
 
 on:
+  push:
+    branches: [measure/playwright-code-coverage]
   workflow_dispatch:
 
 permissions:
@@ -90,7 +92,7 @@ jobs:
 
       - name: Install Chromium
         working-directory: frontend
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium
 
       - name: Check coverage collection and the unloaded-source denominator
         working-directory: frontend

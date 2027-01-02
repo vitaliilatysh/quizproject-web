@@ -1,7 +1,6 @@
 name: Validate Playwright coverage collection
 on:
-  push:
-    branches: [measure/playwright-code-coverage]
+  workflow_dispatch:
 concurrency:
   group: coverage-collector-audit
   cancel-in-progress: true
