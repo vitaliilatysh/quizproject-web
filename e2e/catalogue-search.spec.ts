@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./coverage-fixtures.js";
 
 // The catalogue's search and difficulty filter are applied by the API. What can
 // break silently is the wiring: criteria not reaching the query string, or the

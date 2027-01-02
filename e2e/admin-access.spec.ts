@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./coverage-fixtures.js";
 import { authenticatedApi, register, uniqueSuffix, uniqueUsername } from "./helpers.js";
 
 test("a guest opening administration is sent to login and cannot read admin data", async ({ page }) => {

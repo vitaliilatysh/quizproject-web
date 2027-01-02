@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./coverage-fixtures.js";
 import { fillRegistration, register, submitAndExpectApiResponse, uniqueUsername } from "./helpers.js";
 
 // The one refusal here that is not the real API's. Its budget is counted per

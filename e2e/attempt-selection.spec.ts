@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./coverage-fixtures.js";
 import { BASELINE_QUIZ_ID, BASELINE_QUIZ_NAME, register, uniqueUsername } from "./helpers.js";
 
 // The attempt page's checkboxes are controlled by a Set held in App state. That

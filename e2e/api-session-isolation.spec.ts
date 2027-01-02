@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./coverage-fixtures.js";
 import { register, uniqueUsername } from "./helpers.js";
 
 test("changing the API address signs out without forwarding the previous server's credentials", async ({

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./coverage-fixtures.js";
 import { login } from "./helpers.js";
 import { seedResultHistory } from "./attempt-helpers.js";
 import type { AdminResult, Result } from "../src/types.js";

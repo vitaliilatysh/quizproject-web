@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./coverage-fixtures.js";
 import { startAttempt } from "./attempt-helpers.js";
 import { register, uniqueUsername } from "./helpers.js";
 

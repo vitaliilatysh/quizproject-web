@@ -1,0 +1,234 @@
+name: Measure Playwright code coverage
+
+on:
+  push:
+    branches: [measure/playwright-code-coverage]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  playwright:
+    name: React, Spring Boot, MySQL and Redis
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: tests_db
+          MYSQL_ROOT_PASSWORD: e2e-root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pe2e-root"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      redis:
+        image: redis:8.2.8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    steps:
+      - name: Check out frontend
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: frontend
+          fetch-depth: 2
+
+      - name: Check out backend contract
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: vitaliilatysh/quizproject
+          ref: 272e3cb05a81865c226cba38e2fa513785ba4a35
+          path: backend
+
+      - name: Set up Java 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-provider: basic
+          validate-wrappers: true
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install pinned measurement tools
+        working-directory: frontend
+        run: |
+          mkdir -p .coverage-tools coverage-e2e/tools
+          printf '%s\n' '{"private":true,"type":"module"}' > .coverage-tools/package.json
+          npm install --prefix .coverage-tools --ignore-scripts --save-exact monocart-coverage-reports@3.3.3 istanbul-lib-coverage@3.2.2 istanbul-lib-report@3.0.1 istanbul-reports@3.2.0
+          cp .coverage-tools/package*.json coverage-e2e/tools/
+
+      - name: Verify application sources match the deployed baseline
+        working-directory: frontend
+        run: git diff --exit-code 34f7c28318840229fc282171c6e468b8af5de09f HEAD -- src package.json package-lock.json vite.config.ts playwright.config.ts
+
+      - name: Install Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Check coverage collection and the unloaded-source denominator
+        working-directory: frontend
+        run: node scripts/check-browser-coverage.mjs
+
+      # Do NOT add a `--write-locks` step here. The backend's committed lockfiles
+      # are enforced while Gradle resolves, so packaging below fails if a
+      # dependency resolves to anything other than what the backend locked.
+      # Regenerating them would silently accept whatever upstream now serves.
+      - name: Package API
+        working-directory: backend
+        shell: bash
+        run: ./gradlew bootJar --no-daemon
+
+      - name: Start API and wait for readiness
+        working-directory: backend
+        shell: bash
+        env:
+          DB_URL: jdbc:mysql://127.0.0.1:3306/tests_db?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC
+          DB_USERNAME: root
+          DB_PASSWORD: e2e-root
+          REDIS_HOST: 127.0.0.1
+          CORS_ALLOWED_ORIGINS: http://127.0.0.1:4173
+          API_RATE_LIMIT_REQUESTS: '1000'
+          LOGIN_RATE_LIMIT_REQUESTS: '100'
+          JWT_TTL: PT15S
+        run: |
+          API_JAR="$(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar' -print -quit)"
+          test -n "$API_JAR"
+          export JWT_SECRET="$(openssl rand -base64 32 | tr -d '\n')"
+          nohup java -jar "$API_JAR" > api-e2e.log 2>&1 &
+          echo $! > api-e2e.pid
+
+          for attempt in {1..60}; do
+            if curl --silent --fail http://127.0.0.1:9081/actuator/health/readiness > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+
+          cat api-e2e.log
+          exit 1
+
+      - name: Create administrator fixture
+        shell: bash
+        run: |
+          E2E_ADMIN_USERNAME=e2eadmin
+          E2E_ADMIN_PASSWORD="$(openssl rand -hex 16)Aa1!"
+          echo "::add-mask::$E2E_ADMIN_PASSWORD"
+          echo "E2E_ADMIN_USERNAME=$E2E_ADMIN_USERNAME" >> "$GITHUB_ENV"
+          echo "E2E_ADMIN_PASSWORD=$E2E_ADMIN_PASSWORD" >> "$GITHUB_ENV"
+
+          PAYLOAD="$(jq -n \
+            --arg username "$E2E_ADMIN_USERNAME" \
+            --arg password "$E2E_ADMIN_PASSWORD" \
+            '{username: $username, firstName: "Endtoend", lastName: "Admin", password: $password}')"
+          curl --silent --show-error --fail \
+            -H 'Content-Type: application/json' \
+            -d "$PAYLOAD" \
+            http://127.0.0.1:8081/api/v1/auth/register > /dev/null
+
+          docker exec "${{ job.services.mysql.id }}" mysql \
+            -uroot -pe2e-root tests_db \
+            -e "UPDATE users SET role_id = (SELECT id FROM roles WHERE name = 'admin') WHERE login = '$E2E_ADMIN_USERNAME';"
+
+      - name: Run full-stack browser tests
+        id: browser_tests
+        working-directory: frontend
+        env:
+          PW_CODE_COVERAGE: '1'
+          PLAYWRIGHT_JSON_OUTPUT_FILE: playwright-results/results.json
+          PLAYWRIGHT_HTML_OPEN: never
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report
+        run: npm run test:e2e -- --config=playwright.coverage.config.ts --reporter=github,html,json
+
+      - name: Generate the complete frontend coverage report
+        if: always() && steps.browser_tests.outcome == 'success'
+        working-directory: frontend
+        env:
+          BASELINE_FRONTEND_SHA: 34f7c28318840229fc282171c6e468b8af5de09f
+          BASELINE_BACKEND_SHA: 272e3cb05a81865c226cba38e2fa513785ba4a35
+        run: node scripts/report-e2e-coverage.mjs
+
+      - name: Upload measurement data, HTML and LCOV
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-code-coverage-${{ github.run_attempt }}
+          path: |
+            frontend/coverage-e2e
+            frontend/work/browser-coverage-probe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Summarize Playwright outcomes and retries
+        id: browser_summary
+        if: always()
+        working-directory: frontend
+        env:
+          PLAYWRIGHT_OUTCOME: ${{ steps.browser_tests.outcome }}
+          PLAYWRIGHT_SOURCE_SHA: ${{ github.sha }}
+        run: python3 -B .github/actions/verify-image-pair/report.py playwright-results/results.json
+
+      - name: Retain compact Playwright results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-results-${{ github.run_attempt }}
+          path: frontend/playwright-results/summary.json
+          if-no-files-found: error
+          retention-days: 30
+
+      # A successful retry still needs the failed attempt's trace and snapshot.
+      - name: Upload Playwright report
+        if: always() && (failure() || steps.browser_summary.outputs.diagnostics == 'true')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-${{ github.run_attempt }}
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+            frontend/playwright-results
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Upload API log
+        if: always() && (failure() || steps.browser_summary.outputs.diagnostics == 'true')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-e2e-log-${{ github.run_attempt }}
+          path: backend/api-e2e.log
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Stop API
+        if: always()
+        working-directory: backend
+        shell: bash
+        run: test ! -f api-e2e.pid || kill "$(cat api-e2e.pid)" || true

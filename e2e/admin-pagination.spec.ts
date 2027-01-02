@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./coverage-fixtures.js";
 import { login } from "./helpers.js";
 
 const ADMIN_USERNAME = process.env["E2E_ADMIN_USERNAME"] ?? "";

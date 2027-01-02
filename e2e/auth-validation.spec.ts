@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./coverage-fixtures.js";
 import { fillRegistration, login, register, submitAndExpectApiResponse, uniqueUsername } from "./helpers.js";
 
 test("registration blocks invalid fields and passwords before sending one corrected request", async ({

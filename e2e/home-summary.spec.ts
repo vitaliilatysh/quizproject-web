@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./coverage-fixtures.js";
 
 // The home page used to derive its two hero figures by downloading the whole
 // catalogue. It now teases a few quizzes and reads the totals from a summary

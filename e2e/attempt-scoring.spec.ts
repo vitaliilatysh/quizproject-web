@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./coverage-fixtures.js";
 import { startAttempt } from "./attempt-helpers.js";
 import { BASELINE_QUIZ_ID, register, submitAndExpectApiResponse, uniqueUsername } from "./helpers.js";
 import type { Attempt, Result, ResultSummary } from "../src/types.js";

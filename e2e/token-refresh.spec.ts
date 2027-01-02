@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./coverage-fixtures.js";
 import { login, register, uniqueUsername } from "./helpers.js";
 import { chooseFirstAnswer, draft, startAttempt } from "./attempt-helpers.js";
 

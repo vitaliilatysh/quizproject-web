@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, test as base, type Page } from "@playwright/test";
+import { expect, test as base, type Page } from "./coverage-fixtures.js";
 import { register, uniqueUsername } from "./helpers.js";
 import { expectPager, readPage } from "./pagination-helpers.js";
 import type { Level, Quiz, TokenResponse } from "../src/types.js";

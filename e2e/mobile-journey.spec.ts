@@ -1,4 +1,4 @@
-import { devices, expect, test, type Page } from "@playwright/test";
+import { devices, expect, test, type Page } from "./coverage-fixtures.js";
 import { chooseFirstAnswer, startAttempt } from "./attempt-helpers.js";
 import { login, register, uniqueUsername } from "./helpers.js";
 

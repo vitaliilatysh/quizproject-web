@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./coverage-fixtures.js";
 import { BASELINE_QUIZ_ID, BASELINE_QUIZ_NAME, login, register, uniqueUsername } from "./helpers.js";
 
 // Attempts, results and saved answers used to be cached under no particular
