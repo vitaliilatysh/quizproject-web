@@ -1,0 +1,33 @@
+name: Dispatch approved frontend release v2.0.25
+on:
+  push:
+    branches: [ops/publish-frontend-v2-0-25]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Confirm the successful production run and invoke the main release workflow
+        shell: bash
+        run: |
+          DEPLOY_RUN_JSON="$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53336973912)"
+          test "$(jq -r .conclusion <<< "$DEPLOY_RUN_JSON")" = success
+          test "$(jq -r .head_sha <<< "$DEPLOY_RUN_JSON")" = baccc88d7fbd7ee32c6f35938c06a7b8a7cc7e4e
+          CURRENT_MAIN_SHA="$(gh api repos/$GITHUB_REPOSITORY/git/ref/heads/main --jq .object.sha)"
+          test "$CURRENT_MAIN_SHA" = baccc88d7fbd7ee32c6f35938c06a7b8a7cc7e4e
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/dispatches" --input - <<'APPROVED_RELEASE'
+          {
+            "ref": "main",
+            "inputs": {
+              "version": "v2.0.25",
+              "sha": "baccc88d7fbd7ee32c6f35938c06a7b8a7cc7e4e",
+              "title": "Session race and recovery regression coverage",
+              "notes": "## Session race and recovery regression coverage\n\n- Add 11 Playwright scenarios covering administrator question HTTP 401/503 errors, correlation IDs and recovery after selecting a quiz again.\n- Verify that a delayed response from a previously selected quiz cannot overwrite the current question list or end its session.\n- Verify late profile, history and refresh success/401 responses after logout or a new login, including the same reader signing back in.\n- Cover recovery from an empty last history page, refreshed totals and a hidden single-page pager, with exactly one fallback request.\n- Document 97 Chromium scenarios in 37 spec files; the full browser matrix includes one additional WebKit execution.\n\nPR: https://github.com/vitaliilatysh/quizproject-web/pull/194\nCommit: baccc88d7fbd7ee32c6f35938c06a7b8a7cc7e4e\n\n## Verification and production\n\nAll five main workflows passed. Full-stack E2E: 98 passed; published API E2E: 97 passed. Both browser runs completed without retries, flaky tests or skips.\n\nProduction rollout and public frontend/API checks passed:\nhttps://github.com/vitaliilatysh/quizproject-web/actions/runs/53336973912\n\nApplication: https://quizyourself.org\nFull changelog: https://github.com/vitaliilatysh/quizproject-web/compare/v2.0.24...v2.0.25\n"
+            }
+          }
+          APPROVED_RELEASE
