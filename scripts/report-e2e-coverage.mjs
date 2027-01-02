@@ -53,7 +53,7 @@ export async function generateReport({
     name: "Playwright frontend code coverage",
     baseDir: root,
     outputDir: output,
-    reports: ["v8", "v8-json", "json", "json-summary", "lcovonly", "console-summary"],
+    reports: ["html", "v8-json", "json", "json-summary", "lcovonly", "text-summary"],
     v8Ignore: false,
     sourcePath: normalize,
     sourceFilter: source => source.startsWith("src/") && /\.tsx?$/.test(source) && !source.endsWith(".d.ts"),
@@ -90,7 +90,7 @@ export async function generateReport({
     .filter(([name]) => name !== "total")
     .map(([file, metrics]) => ({ file: normalize(file), ...metrics }));
   const summary = {
-    method: "Chromium native V8 coverage, sourcemapped to all frontend TS/TSX runtime sources",
+    method: "Chromium V8 collection; source-mapped Istanbul metrics for all frontend TS/TSX runtime sources",
     frontendSha: process.env["BASELINE_FRONTEND_SHA"] ?? null,
     backendSha: process.env["BASELINE_BACKEND_SHA"] ?? null,
     measurementSha: process.env["GITHUB_SHA"] ?? null,
