@@ -2,6 +2,9 @@ name: Validate Playwright coverage collection
 on:
   push:
     branches: [measure/playwright-code-coverage]
+concurrency:
+  group: coverage-collector-audit
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -20,7 +23,7 @@ jobs:
           mkdir -p .coverage-tools
           printf '%s\n' '{"private":true,"type":"module"}' > .coverage-tools/package.json
           npm install --prefix .coverage-tools --ignore-scripts --save-exact monocart-coverage-reports@3.3.3 istanbul-lib-coverage@3.2.2 istanbul-lib-report@3.0.1 istanbul-reports@3.2.0
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install chromium
       - run: node scripts/check-browser-coverage.mjs
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
